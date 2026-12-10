@@ -153,6 +153,11 @@ impl ConfigurationListener {
                 for packet in registries {
                     send(commands, packet.clone());
                 }
+                // A modded Fabric client renumbers its registries to the server's ids; other clients ignore the
+                // channel.
+                if let Some(packet) = &shared.sync.fabric {
+                    send(commands, packet.clone());
+                }
                 match configuration::update_tags(&calcite_data::tags()) {
                     Ok(packet) => send(commands, packet),
                     Err(error) => return Reply::Disconnect(internal_exception(&format!("{error:?}"))),

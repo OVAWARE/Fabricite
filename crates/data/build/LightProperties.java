@@ -14,7 +14,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.lighting.LightEngine;
 import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -97,6 +96,12 @@ public class LightProperties {
         }
     }
 
+    // LightEngine.getOcclusionShape, which lives with the light engine (Calcite's own when the extractor runs
+    // converted with mods).
+    static VoxelShape occlusionShape(BlockState state, Direction direction) {
+        return !state.canOcclude() || !state.useShapeForLightOcclusion() ? Shapes.empty() : state.getFaceOcclusionShape(direction);
+    }
+
     public static void main(String[] args) throws IOException, ReflectiveOperationException {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
@@ -115,7 +120,7 @@ public class LightProperties {
                 | (state.propagatesSkylightDown() ? PROPAGATES_SKYLIGHT_DOWN : 0);
             StringBuilder faces = new StringBuilder("[");
             for (Direction direction : directions) {
-                VoxelShape face = LightEngine.getOcclusionShape(state, direction);
+                VoxelShape face = occlusionShape(state, direction);
                 if (direction.ordinal() > 0) {
                     faces.append(',');
                 }

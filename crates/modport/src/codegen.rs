@@ -212,12 +212,13 @@ pub fn generate(batch: &Batch, options: &Options) -> Output {
             .entrypoints
             .iter()
             .filter(|entry| match entry {
-                Entry::Initializer(class) | Entry::ModClass(class) | Entry::Subscriber(class) => batch.class(class).is_some(),
+                Entry::Initializer(class) | Entry::ModClass(class) | Entry::Subscriber(class) | Entry::Main(class) => batch.class(class).is_some(),
             })
             .map(|entry| match entry {
                 Entry::Initializer(class) => format!("Entrypoint::Initializer({})", rust_string(class)),
                 Entry::ModClass(class) => format!("Entrypoint::ModClass({})", rust_string(class)),
                 Entry::Subscriber(class) => format!("Entrypoint::Subscriber({})", rust_string(class)),
+                Entry::Main(class) => format!("Entrypoint::Main({})", rust_string(class)),
             })
             .collect();
         let mut gaps: Vec<String> = stats.failed.clone();

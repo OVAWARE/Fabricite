@@ -143,7 +143,8 @@ impl<V: Copy> StaticCache<V> {
 }
 
 thread_local! {
-    static INTERNED: RefCell<std::collections::HashSet<&'static str>> = RefCell::new(std::collections::HashSet::new());
+    static INTERNED: RefCell<std::collections::HashSet<&'static str, BuildHasherDefault<Fnv>>> = RefCell::new(std::collections::HashSet::default());
+    static INTERNED_BYTES: RefCell<std::collections::HashSet<&'static [u8], BuildHasherDefault<Fnv>>> = RefCell::new(std::collections::HashSet::default());
 }
 
 /// A `'static` copy of a name, made once per distinct name (class names found at run time, for the bridge tables
@@ -155,6 +156,19 @@ pub fn intern(text: &str) -> &'static str {
             return *found;
         }
         let leaked: &'static str = Box::leak(text.to_owned().into_boxed_str());
+        interned.insert(leaked);
+        leaked
+    })
+}
+
+/// `intern` for bytes (a lambda's parameter kinds): one copy per distinct value.
+pub fn intern_bytes(bytes: &[u8]) -> &'static [u8] {
+    INTERNED_BYTES.with(|interned| {
+        let mut interned = interned.borrow_mut();
+        if let Some(found) = interned.get(bytes) {
+            return *found;
+        }
+        let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
         interned.insert(leaked);
         leaked
     })

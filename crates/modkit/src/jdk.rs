@@ -691,6 +691,12 @@ fn find_indexed(rt: &mut Rt<'_>, obj: &Obj, key: &Value, hash: i32) -> JResult<O
 
 /// Where a key is in a map.
 fn find_key(rt: &mut Rt<'_>, obj: &Obj, key: &Value) -> JResult<Option<usize>> {
+    if crate::order::is_identity(rt, obj) {
+        return Ok(match &*obj.borrow() {
+            Kind::Map(entries) => entries.iter().position(|(candidate, _)| identical(candidate, key)),
+            _ => None,
+        });
+    }
     if ensure_index(rt, obj)? {
         let hash = hash_code(rt, key)?;
         return find_indexed(rt, obj, key, hash);
@@ -703,6 +709,17 @@ fn find_key(rt: &mut Rt<'_>, obj: &Obj, key: &Value) -> JResult<Option<usize>> {
         _ => return Err(rt.unsupported("this kind of map")),
     };
     find_entry(rt, &entries, key)
+}
+
+/// Java's `==` on two values: the same object, or equal primitives.
+fn identical(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::R(Some(left)), Value::R(Some(right))) => left.same(right),
+        (Value::R(None) | Value::Void, Value::R(None) | Value::Void) => true,
+        (Value::I(left), Value::I(right)) => left == right,
+        (Value::J(left), Value::J(right)) => left == right,
+        _ => false,
+    }
 }
 
 fn map_value_at(obj: &Obj, at: Option<usize>) -> Option<Value> {
@@ -1250,6 +1267,17 @@ pub fn lookup(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
         ("java/util/TreeMap" | "java/util/SortedMap" | "java/util/NavigableMap" | "java/util/concurrent/ConcurrentSkipListMap" | "java/util/concurrent/ConcurrentNavigableMap", _) if crate::order::sorted_map_method(name, descriptor).is_some() => return crate::order::sorted_map_method(name, descriptor),
         ("java/util/TreeSet" | "java/util/SortedSet" | "java/util/NavigableSet" | "java/util/concurrent/ConcurrentSkipListSet", _) if crate::order::sorted_set_method(name, descriptor).is_some() => return crate::order::sorted_set_method(name, descriptor),
         ("java/util/HashMap" | "java/util/concurrent/ConcurrentHashMap" | "java/util/WeakHashMap", "<init>") => return Some(hash_map_init),
+        ("java/util/IdentityHashMap", "<init>") => return Some(|rt, descriptor, args| {
+            let Some(obj) = args[0].r() else { return Err(rt.null_pointer()) };
+            obj.replace(Kind::Map(JMap::new()));
+            crate::order::identity(rt, &obj);
+            if descriptor == "(Ljava/util/Map;)V" {
+                for (key, value) in crate::inherit::entries(rt, &args[1])? {
+                    map_put(rt, args, &key, &value, false)?;
+                }
+            }
+            Ok(Value::Void)
+        }),
         ("java/util/TreeMap" | "java/util/concurrent/ConcurrentSkipListMap", "<init>") => return Some(tree_map_init),
         ("java/util/HashSet", "<init>") => return Some(hash_set_init),
         ("java/util/TreeSet" | "java/util/concurrent/ConcurrentSkipListSet", "<init>") => return Some(tree_set_init),
@@ -2745,11 +2773,12 @@ fn map_method(name: &str, descriptor: &str) -> Option<Native> {
             Ok(merged)
         },
         ("computeIfAbsent", _) => |rt, _, args| {
-            let (_, entries) = map_entries(rt, args)?;
-            if let Some(at) = find_entry(rt, &entries, &args[1])?
-                && !entries[at].1.is_null()
+            let obj = map_receiver(rt, args)?;
+            let at = find_key(rt, &obj, &args[1])?;
+            if let Some(present) = map_value_at(&obj, at)
+                && !present.is_null()
             {
-                return Ok(entries[at].1.clone());
+                return Ok(present);
             }
             let callback = args[2].r().ok_or_else(|| rt.null_pointer())?;
             let computed = rt.call_functional(&callback, "apply", "(Ljava/lang/Object;)Ljava/lang/Object;", &[args[1].clone()])?;

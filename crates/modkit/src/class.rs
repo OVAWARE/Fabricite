@@ -112,6 +112,8 @@ pub enum Entrypoint {
     ModClass(&'static str),
     /// A class whose static `@SubscribeEvent` methods join the game event bus on their own.
     Subscriber(&'static str),
+    /// A program whose `static main(String[])` runs only when asked for (`Rt::run_main`), not at start.
+    Main(&'static str),
 }
 
 pub struct ModDef {

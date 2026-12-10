@@ -166,6 +166,31 @@ fn report(host: &mut Simulated, errors: &[String]) {
 }
 
 /// Runs `mods` through `script`. With `collect`, the lines are returned instead of printed.
+/// Runs converted programs after the mods have started, for `calcite-modrun extract`: each job is a class (named by
+/// its source file, as Calcite's build scripts name their Java extractors) and the arguments for its `main`. Every
+/// job runs; the ones that failed are returned with their errors.
+pub fn extract(mods: Vec<&'static ModDef>, jobs: &[(String, Vec<String>)]) -> Vec<(String, String)> {
+    let mut state = ModState::new(mods);
+    let mut host = Simulated::default();
+    let started = Instant::now();
+    let errors = events::start(&mut state, &mut host);
+    report(&mut host, &errors);
+    eprintln!("started {} mods in {:?}", state.mods.len(), started.elapsed());
+    let mut failed = Vec::new();
+    for (class, args) in jobs {
+        let started = Instant::now();
+        let mut rt = crate::Rt::new(&mut state, &mut host);
+        match rt.run_main(class, args) {
+            Ok(()) => eprintln!("ran {class} in {:?}", started.elapsed()),
+            Err(error) => {
+                eprintln!("{class} failed: {error}");
+                failed.push((class.clone(), error));
+            }
+        }
+    }
+    failed
+}
+
 pub fn run(mods: Vec<&'static ModDef>, script: &str, collect: bool) -> Vec<String> {
     let mut state = ModState::new(mods);
     let mut host = Simulated { collected: collect.then(Vec::new), ..Simulated::default() };

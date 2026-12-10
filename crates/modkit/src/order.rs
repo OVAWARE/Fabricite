@@ -18,6 +18,9 @@ pub enum Order {
     Hash { capacity: usize },
     /// `TreeMap` and `TreeSet`: by the comparator, or natural order.
     Tree(Option<Obj>),
+    /// `IdentityHashMap`: keys are the same only if they are the same object. Iterated in insertion order (Java's
+    /// order follows identity hash codes, which no program can rely on).
+    Identity,
 }
 
 #[derive(Default)]
@@ -51,6 +54,15 @@ pub fn tree(rt: &mut Rt<'_>, obj: &Obj, comparator: Option<Obj>) {
 }
 
 /// The default table of a `HashMap`, and the one for `HashMap(Map)` or `HashSet(Collection)` of `size` elements.
+pub fn identity(rt: &mut Rt<'_>, obj: &Obj) {
+    rt.state.orders.set(obj, Order::Identity);
+}
+
+/// Whether a map compares its keys by identity (`IdentityHashMap`).
+pub fn is_identity(rt: &Rt<'_>, obj: &Obj) -> bool {
+    matches!(rt.state.orders.get(obj), Some(Order::Identity))
+}
+
 pub fn capacity_for(size: usize) -> usize {
     ((size as f64 / 0.75) as usize + 1).max(16)
 }
@@ -67,6 +79,7 @@ fn order_of(rt: &mut Rt<'_>, obj: &Obj, keys: &[Value]) -> JResult<Option<Vec<us
     };
     let mut indexes: Vec<usize> = (0..keys.len()).collect();
     match order {
+        Order::Identity => return Ok(None),
         Order::Hash { capacity } => {
             // The table grows when the size passes three quarters of it.
             let mut capacity = capacity;

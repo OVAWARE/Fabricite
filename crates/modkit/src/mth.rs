@@ -28,6 +28,20 @@ fn arg(value: &Value) -> f64 {
     }
 }
 
+/// `Mth.sin`: vanilla reads a table of 65536 sines, so its answers are those of the nearest table angle.
+pub fn sin(radians: f64) -> f32 {
+    table_sine(((radians * 10430.378350470453) as i64 & 65535) as i32)
+}
+
+/// `Mth.cos`: the same table, a quarter turn on.
+pub fn cos(radians: f64) -> f32 {
+    table_sine(((radians * 10430.378350470453 + 16384.0) as i64 & 65535) as i32)
+}
+
+fn table_sine(index: i32) -> f32 {
+    (f64::from(index) / 10430.378350470453).sin() as f32
+}
+
 fn wrap_degrees(degrees: f64) -> f64 {
     let wrapped = degrees % 360.0;
     if wrapped >= 180.0 {
@@ -80,8 +94,8 @@ pub fn method(name: &str, descriptor: &str) -> Option<Native> {
         "isPowerOfTwo" => |_, _, args| Ok(boolean(args[0].i() != 0 && args[0].i() & (args[0].i() - 1) == 0)),
         "ceillog2" => |_, _, args| Ok(Value::I((args[0].i().max(1) as u32).next_power_of_two().trailing_zeros() as i32)),
         "log2" => |_, _, args| Ok(Value::I(31 - (args[0].i().max(1) as u32).leading_zeros() as i32)),
-        "sin" => |_, _, args| Ok(Value::F(arg(&args[0]).sin() as f32)),
-        "cos" => |_, _, args| Ok(Value::F(arg(&args[0]).cos() as f32)),
+        "sin" => |_, _, args| Ok(Value::F(sin(arg(&args[0])))),
+        "cos" => |_, _, args| Ok(Value::F(cos(arg(&args[0])))),
         "atan2" => |_, _, args| Ok(Value::D(args[0].d().atan2(args[1].d()))),
         "length" => |_, descriptor, args| Ok(number(args.iter().map(|value| arg(value) * arg(value)).sum::<f64>().sqrt(), descriptor)),
         "lengthSquared" => |_, descriptor, args| Ok(number(args.iter().map(|value| arg(value) * arg(value)).sum::<f64>(), descriptor)),

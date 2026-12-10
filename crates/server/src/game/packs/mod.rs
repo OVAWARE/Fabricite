@@ -39,6 +39,8 @@ pub enum PackSource {
     BuiltIn,
     Feature,
     World,
+    /// A converted mod's own data (`data/` in its jar), loaded automatically as Fabric does.
+    Mod,
 }
 
 impl PackSource {
@@ -47,6 +49,7 @@ impl PackSource {
             PackSource::BuiltIn => "pack.source.builtin",
             PackSource::Feature => "pack.source.feature",
             PackSource::World => "pack.source.world",
+            PackSource::Mod => "pack.source.builtin",
         }
     }
 

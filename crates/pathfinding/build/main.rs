@@ -2,7 +2,6 @@ use std::env;
 use std::fmt::Write;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 use calcite_vanilla::Vanilla;
 
@@ -13,18 +12,30 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let vanilla = Vanilla::for_build_script(&manifest_dir);
     let extracted = out_dir.join("pathfinding_blocks.txt");
-    let classpath = env::join_paths(vanilla.classpath()).expect("classpath entries contain a separator");
-    let status = Command::new(vanilla.java())
-        .arg("-cp")
-        .arg(classpath)
-        .arg(manifest_dir.join(EXTRACTOR))
-        .arg(&extracted)
-        .current_dir(&out_dir)
-        .status()
-        .unwrap_or_else(|error| panic!("cannot start java for {EXTRACTOR}: {error}"));
+    let status = vanilla.run_extractor(&manifest_dir.join(EXTRACTOR), &[extracted.as_os_str()], &out_dir);
     assert!(status.success(), "{EXTRACTOR} failed with {status}");
     println!("cargo::rerun-if-changed={}", manifest_dir.join(EXTRACTOR).display());
-    let text = fs::read_to_string(&extracted).expect("the extractor wrote its output");
+    let mut text = fs::read_to_string(&extracted).expect("the extractor wrote its output");
+    // A modded build: the converted game cannot read vanilla's data pack, so its tags are missing there. Vanilla's
+    // states keep what the JVM extracts with the shipped tags; the mods' states (after vanilla's) come from the
+    // converted game, with only the shipped water and lava tags bound.
+    if Vanilla::modded().is_some() {
+        let shipped = out_dir.join("pathfinding_blocks_vanilla.txt");
+        let classpath = env::join_paths(vanilla.classpath()).expect("classpath entries contain a separator");
+        let status = std::process::Command::new(vanilla.java())
+            .arg("-cp")
+            .arg(classpath)
+            .arg(manifest_dir.join(EXTRACTOR))
+            .arg(&shipped)
+            .current_dir(&out_dir)
+            .status()
+            .unwrap_or_else(|error| panic!("cannot start java for {EXTRACTOR}: {error}"));
+        assert!(status.success(), "{EXTRACTOR} failed on the JVM with {status}");
+        let vanilla_text = fs::read_to_string(&shipped).expect("the extractor wrote its output");
+        let vanilla_states = vanilla_text.lines().count();
+        text = vanilla_text.lines().chain(text.lines().skip(vanilla_states)).map(|line| format!("{line}\n")).collect();
+        println!("cargo::warning=the mods' blocks are pathfound without block tags: Calcite does not load data packs into the converted game yet");
+    }
     let mut facts: Vec<u16> = Vec::new();
     let mut rules: Vec<(u32, u8, u8, u8)> = Vec::new();
     for (state, line) in text.lines().enumerate() {

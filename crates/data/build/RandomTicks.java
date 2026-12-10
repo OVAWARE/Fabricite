@@ -130,6 +130,12 @@ public class RandomTicks {
         return growers.toString();
     }
 
+    // The data generator's keys read as null when the extractor runs converted with mods (Calcite answers the
+    // generator's classes itself): their vanilla names then.
+    static String keyName(ResourceKey<?> key, String vanilla) {
+        return key == null ? vanilla : key.identifier().toString();
+    }
+
     public static void main(String[] args) throws IOException, ReflectiveOperationException {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
@@ -164,7 +170,7 @@ public class RandomTicks {
             } else if (block instanceof SpreadingSnowyBlock) {
                 numbers.add(blockId(field(block, SpreadingSnowyBlock.class, "baseBlock")));
                 if (block instanceof GrassBlock) {
-                    name = VegetationPlacements.GRASS_BONEMEAL.identifier().toString();
+                    name = keyName(VegetationPlacements.GRASS_BONEMEAL, "minecraft:grass_bonemeal");
                 }
             } else if (block instanceof FarmlandBlock) {
                 numbers.add(BuiltInRegistries.BLOCK.getId((Block) field(block, FarmlandBlock.class, "baseBlock")));
@@ -179,7 +185,7 @@ public class RandomTicks {
             } else if (block instanceof CoralBlock || block instanceof CoralPlantBlock || block instanceof CoralFanBlock || block instanceof CoralWallFanBlock) {
                 numbers.add(BuiltInRegistries.BLOCK.getId((Block) field(block, block.getClass(), "deadBlock")));
             } else if (block instanceof NyliumBlock) {
-                name = NetherFeatures.NYLIUM_BONEMEAL.identifier().toString();
+                name = keyName(NetherFeatures.NYLIUM_BONEMEAL, "minecraft:nylium_bonemeal");
             } else if (block instanceof MushroomBlock) {
                 name = ((ResourceKey<?>) field(block, MushroomBlock.class, "feature")).identifier().toString();
             } else if (block instanceof BonemealableFeaturePlacerBlock) {

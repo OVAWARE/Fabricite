@@ -88,6 +88,12 @@ pub struct ModState {
     pub event_factories: HashMap<String, Obj>,
     /// The mod whose code is running, for attributing listeners and errors.
     pub current: usize,
+    /// Whether the built-in registries have been frozen (`Rt::freeze_registries`).
+    pub registries_frozen: bool,
+    /// For a converted class (by where its name is), where its inherited `toString` and `hashCode` come from: `AbstractMap`, `AbstractCollection` or `Object` (`mc::call`).
+    pub object_methods_from: crate::cache::FnvMap<usize, &'static str>,
+    /// Lambda shapes by where their target and erased descriptors are (`Rt::make_lambda`).
+    pub lambda_shapes: crate::cache::FnvMap<(usize, usize, usize, usize, bool), crate::value::LambdaShape>,
     pub random: u64,
     /// Which converted method a call reaches, by class, name and descriptor.
     pub(crate) methods_found: crate::cache::SigCache<Option<&'static MethodInfo>>,
@@ -169,6 +175,24 @@ pub struct Site {
     key: usize,
     slot: usize,
     code: Option<crate::class::MethodFn>,
+    /// For a call on a JDK object (a list, map, string, ...): the bridge native it reached.
+    native: Option<crate::jdk::Native>,
+}
+
+/// The class of a JDK object whose calls the bridge answers the same way for every object of its kind (see
+/// `Rt::invoke_at`), without working it out from the object's contents.
+fn jdk_receiver_class(obj: &Obj) -> Option<&'static str> {
+    Some(match &*obj.borrow() {
+        Kind::Str(_) => "java/lang/String",
+        Kind::Builder(_) => "java/lang/StringBuilder",
+        Kind::Map(_) => "java/util/HashMap",
+        Kind::List(_) => "java/util/ArrayList",
+        Kind::Set(_) => "java/util/HashSet",
+        Kind::Iter { .. } => "java/util/Iterator",
+        Kind::Optional(_) => "java/util/Optional",
+        Kind::Uuid(_) => "java/util/UUID",
+        _ => return None,
+    })
 }
 
 /// The hidden field marking a block state whose caches have been built (see `Rt::state_field`).
@@ -367,9 +391,17 @@ impl<'a> Rt<'a> {
 
     /// The first superclass of a mod class that is not one of the mod's own (the game or JDK class it extends).
     pub fn outside_ancestor(&self, class: &str) -> String {
-        let mut current = class.to_owned();
-        while let Some(info) = self.state.class(&current) {
-            current = info.super_name.to_owned();
+        self.outside_ancestor_static(class).to_owned()
+    }
+
+    /// `outside_ancestor` without copying: the superclass names of converted classes are `'static`.
+    pub fn outside_ancestor_static<'n>(&self, class: &'n str) -> &'n str
+    where
+        'static: 'n,
+    {
+        let mut current: &'n str = class;
+        while let Some(info) = self.state.class(current) {
+            current = info.super_name;
         }
         current
     }
@@ -558,9 +590,39 @@ impl<'a> Rt<'a> {
                     site.code = Some(code);
                     return self.enter(code, args);
                 }
+            } else if let Some(class) = jdk_receiver_class(obj)
+                && !self.state.classes.contains_key(owner)
+            {
+                // A JDK object the bridge models (no converted class can answer): the native it reaches is kept,
+                // as `invoke` would find it through the bridge every time.
+                let key = class.as_ptr() as usize;
+                if let Some(site) = self.state.sites.get(id)
+                    && site.key == key
+                    && let Some(native) = site.native
+                {
+                    return self.run_bridge_native(native, descriptor, args);
+                }
+                if let Some(native) = mc::native_for_receiver(self, class, owner, name, descriptor) {
+                    let site = self.site(id);
+                    site.key = key;
+                    site.code = None;
+                    site.native = Some(native);
+                    return self.run_bridge_native(native, descriptor, args);
+                }
             }
         }
         self.invoke(call, owner, name, descriptor, args)
+    }
+
+    /// A native found for a call site, run as `bridge` runs one.
+    fn run_bridge_native(&mut self, native: crate::jdk::Native, descriptor: &'static str, args: &[Value]) -> JResult<Value> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.throwable("java/lang/StackOverflowError", None));
+        }
+        self.depth += 1;
+        let result = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || mc::run_cached_native(native, self, descriptor, args));
+        self.depth -= 1;
+        result
     }
 
     /// `init` before a direct static call at site `id`: done once per site.
@@ -713,8 +775,14 @@ impl<'a> Rt<'a> {
                 }
                 _ => false,
             };
-            if pending {
-                self.invoke(Call::Virtual, "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase", "initCache", "()V", &[Value::R(target.clone())])?;
+            if pending
+                && let Err(thrown) = self.invoke(Call::Virtual, "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase", "initCache", "()V", &[Value::R(target.clone())])
+            {
+                // Not built after all: the next read tries again rather than finding half-filled caches.
+                if let Kind::Instance { fields, .. } = &mut *obj.borrow_mut() {
+                    fields.retain(|(name, _)| *name != STATE_CACHE_MARK);
+                }
+                return Err(thrown);
             }
         }
         self.get_field(owner, name, descriptor, target)
@@ -965,7 +1033,7 @@ impl<'a> Rt<'a> {
                 if let Some(lambda) = lambda {
                     // The lambda's own method, unless this is a default method of its interface with the same name
                     // and other parameters (an overload that calls the abstract one).
-                    let same_shape = crate::descriptor::parameters(descriptor).len() == crate::descriptor::parameters(lambda.erased).len();
+                    let same_shape = crate::descriptor::parameter_count(descriptor) == usize::from(lambda.shape.erased_count);
                     if lambda.method == name && same_shape {
                         return self.call_lambda(&lambda, &args[1..]);
                     }
@@ -1085,41 +1153,47 @@ impl<'a> Rt<'a> {
     }
 
     pub fn call_lambda(&mut self, lambda: &Lambda, args: &[Value]) -> JResult<Value> {
-        let mut full = lambda.captured.clone();
-        full.extend_from_slice(args);
-        // A primitive the target returns is boxed as its own type (`Boolean` for `boolean`), as the JVM's adapter does.
-        let target_return = match &lambda.target {
-            Target::Mod { descriptor, .. } | Target::Outside { descriptor, .. } => crate::descriptor::return_type(descriptor).as_bytes()[0],
-            Target::Construct { .. } => b'L',
-        };
+        let shape = lambda.shape;
+        let mut full = Vec::with_capacity(lambda.captured.len() + args.len() + 1);
         let result = match &lambda.target {
-            Target::Mod { code, descriptor, is_static } => {
-                let adapted = adapt_arguments(descriptor, !is_static, &full);
-                let result = self.enter(*code, &adapted)?;
-                adapt_return(descriptor, result)
+            Target::Mod { code, is_static, .. } => {
+                full.extend_from_slice(&lambda.captured);
+                full.extend_from_slice(args);
+                adapt_to(shape.parameters, !is_static, &mut full);
+                let result = self.enter(*code, &full)?;
+                adapt_return_kind(shape.target_return, result)
             }
             Target::Outside { call, owner, name, descriptor } => {
-                let adapted = adapt_arguments(descriptor, *call != Call::Static, &full);
-                let result = self.invoke(*call, owner, name, descriptor, &adapted)?;
-                adapt_return(descriptor, result)
+                full.extend_from_slice(&lambda.captured);
+                full.extend_from_slice(args);
+                adapt_to(shape.parameters, *call != Call::Static, &mut full);
+                let result = self.invoke(*call, owner, name, descriptor, &full)?;
+                adapt_return_kind(shape.target_return, result)
             }
             Target::Construct { owner, descriptor } => {
                 let object = self.new_object(owner)?;
-                let mut adapted = vec![Value::R(object.clone())];
-                adapted.extend(adapt_arguments(descriptor, false, &full));
-                self.invoke(Call::Special, owner, "<init>", descriptor, &adapted)?;
+                full.push(Value::R(object.clone()));
+                full.extend_from_slice(&lambda.captured);
+                full.extend_from_slice(args);
+                adapt_to(shape.parameters, true, &mut full);
+                self.invoke(Call::Special, owner, "<init>", descriptor, &full)?;
                 Value::R(object)
             }
         };
-        let erased_return = crate::descriptor::return_type(lambda.erased).as_bytes()[0];
-        if matches!(erased_return, b'L' | b'[') && !matches!(target_return, b'L' | b'[' | b'V') {
-            return Ok(box_as(target_return, &result));
+        // A primitive the target returns is boxed as its own type (`Boolean` for `boolean`), as the JVM's adapter does.
+        if matches!(shape.erased_return, b'L' | b'[') && !matches!(shape.target_return, b'L' | b'[' | b'V') {
+            return Ok(box_as(shape.target_return, &result));
         }
-        Ok(conform_to(lambda.erased, result))
+        Ok(adapt_return_kind(shape.erased_return, result))
     }
 
     pub fn make_lambda(&mut self, interface: &'static str, method: &'static str, erased: &'static str, target: Target, captured: Vec<Value>) -> Ref {
-        Some(Obj::new(Kind::Lambda(Lambda { interface, method, erased, target, captured })))
+        let descriptor = match &target {
+            Target::Mod { descriptor, .. } | Target::Outside { descriptor, .. } | Target::Construct { descriptor, .. } => *descriptor,
+        };
+        let key = (descriptor.as_ptr() as usize, descriptor.len(), erased.as_ptr() as usize, erased.len(), matches!(target, Target::Construct { .. }));
+        let shape = *self.state.lambda_shapes.entry(key).or_insert_with(|| crate::value::LambdaShape::of(&target, erased));
+        Some(Obj::new(Kind::Lambda(std::rc::Rc::new(Lambda { interface, method, erased, target, captured, shape }))))
     }
 
     // ---- strings ----
@@ -1256,7 +1330,55 @@ impl<'a> Rt<'a> {
                 eprintln!("[trace] vanilla {class} loaded in {:?}", started.elapsed());
             }
         }
+        errors.extend(self.load_vanilla_registries());
         errors
+    }
+
+    /// The rest of vanilla's registry contents (game events, attribute types, worldgen types...): every loader
+    /// `BuiltInRegistries` queued, as its `createContents` runs them. Without this those classes load whenever
+    /// first used, after the registries froze, and fail to register.
+    fn load_vanilla_registries(&mut self) -> Vec<String> {
+        const REGISTRIES: &str = "net/minecraft/core/registries/BuiltInRegistries";
+        if !self.state.classes.contains_key(REGISTRIES) {
+            return Vec::new();
+        }
+        let started = std::time::Instant::now();
+        let loaders = match self.get_static(REGISTRIES, "LOADERS", "Ljava/util/Map;") {
+            Ok(Value::R(Some(map))) => match crate::order::map_entries_of(self, &map) {
+                Ok(entries) => entries,
+                Err(thrown) => return vec![format!("vanilla's registry loaders could not be read: {}", self.describe(&thrown))],
+            },
+            Ok(_) => return Vec::new(),
+            Err(thrown) => return vec![format!("vanilla's registries failed to load: {}", self.describe(&thrown))],
+        };
+        let mut errors = Vec::new();
+        for (key, loader) in loaders {
+            if let Err(thrown) = self.invoke(Call::Interface, "java/util/function/Supplier", "get", "()Ljava/lang/Object;", &[loader]) {
+                let name = match key.r() {
+                    Some(key) => self.to_string(&key).unwrap_or_default(),
+                    None => String::new(),
+                };
+                errors.push(format!("vanilla registry {name} failed to load: {}", self.describe(&thrown)));
+            }
+        }
+        if self.state.trace.is_some() {
+            eprintln!("[trace] vanilla registry loaders ran in {:?}", started.elapsed());
+        }
+        errors
+    }
+
+    /// Runs a converted program's `static main(String[])` (a `Main` entrypoint, such as one of Calcite's data
+    /// extractors) with the given arguments. The error is the Java exception the program ended with.
+    pub fn run_main(&mut self, class: &str, args: &[String]) -> Result<(), String> {
+        let Some(info) = self.state.class(class) else {
+            return Err(format!("{class} is not among the converted classes"));
+        };
+        let Some(code) = self.find_method(info.name, "main", "([Ljava/lang/String;)V").and_then(|method| method.code) else {
+            return Err(format!("{class} has no main(String[])"));
+        };
+        let array = Obj::new(Kind::Array(Array::Ref("java/lang/String".to_owned(), args.iter().map(|arg| Some(Obj::string(arg.clone()))).collect())));
+        let ran = self.init(info.name).and_then(|()| self.enter(code, &[Value::of(array)]));
+        ran.map(|_| ()).map_err(|thrown| self.describe(&thrown))
     }
 
     pub fn start_mods(&mut self, mut report: impl FnMut(&ModDef, &str)) {
@@ -1287,6 +1409,7 @@ impl<'a> Rt<'a> {
                     Entrypoint::Subscriber(class) => {
                         self.init(class).map(|()| self.register_subscriber(&Obj::class(class)))
                     }
+                    Entrypoint::Main(_) => Ok(()),
                 };
                 if let Err(thrown) = started {
                     let text = self.describe(&thrown);
@@ -1294,6 +1417,56 @@ impl<'a> Rt<'a> {
                 }
             }
         }
+        // Once every mod has registered its content, the registries are frozen, as Fabric freezes them after the
+        // mods' initializers: that binds each entry's value, which is how the game reads entries back.
+        if let Some(first) = self.state.mods.first().copied() {
+            for error in self.freeze_registries() {
+                report(first, &error);
+            }
+        }
+    }
+
+    /// Freezes the built-in registries as the game's bootstrap does (`BuiltInRegistries.freeze`): the root registry,
+    /// then each registry with its bootstrapped tags bound empty. A registry the converted game left unfilled, or
+    /// that cannot be frozen, is skipped with an error; the others are still frozen. Done once.
+    pub fn freeze_registries(&mut self) -> Vec<String> {
+        const REGISTRIES: &str = "net/minecraft/core/registries/BuiltInRegistries";
+        const REGISTRY: &str = "net/minecraft/core/Registry";
+        const MAPPED: &str = "net/minecraft/core/MappedRegistry";
+        if self.state.registries_frozen || !self.state.classes.contains_key(REGISTRIES) || self.find_method(MAPPED, "freeze", "()Lnet/minecraft/core/Registry;").is_none() {
+            return Vec::new();
+        }
+        self.state.registries_frozen = true;
+        let mut errors = Vec::new();
+        let frozen = (|| -> JResult<Vec<Value>> {
+            let root = self.get_static(REGISTRIES, "REGISTRY", "Lnet/minecraft/core/Registry;")?;
+            self.invoke(Call::Interface, REGISTRY, "freeze", "()Lnet/minecraft/core/Registry;", std::slice::from_ref(&root))?;
+            let items = crate::inherit::elements(self, &root)?;
+            Ok(items)
+        })();
+        let registries = match frozen {
+            Ok(registries) => registries,
+            Err(thrown) => return vec![format!("the root registry could not be frozen: {}", self.describe(&thrown))],
+        };
+        for registry in registries {
+            let result = (|| -> JResult<()> {
+                if let Some(obj) = registry.r()
+                    && self.instance_of(&Some(obj), MAPPED)
+                {
+                    self.invoke(Call::Virtual, MAPPED, "bindAllTagsToEmpty", "()V", std::slice::from_ref(&registry))?;
+                }
+                self.invoke(Call::Interface, REGISTRY, "freeze", "()Lnet/minecraft/core/Registry;", std::slice::from_ref(&registry))?;
+                Ok(())
+            })();
+            if let Err(thrown) = result {
+                let text = self.describe(&thrown);
+                if self.state.trace.is_some() {
+                    eprintln!("[trace] a registry could not be frozen: {text}");
+                }
+                errors.push(format!("a registry could not be frozen: {text}"));
+            }
+        }
+        errors
     }
 
     fn construct(&mut self, class: &'static str, descriptor: &'static str, args: &[Value]) -> JResult<Obj> {
@@ -1341,6 +1514,30 @@ pub fn default_of(descriptor: &str) -> Value {
     }
 }
 
+/// `adapt_arguments` on arguments the caller owns, given the parameters' kinds (`LambdaShape::parameters`): only
+/// values of the wrong shape are replaced.
+fn adapt_to(kinds: &[u8], has_receiver: bool, args: &mut [Value]) {
+    let offset = usize::from(has_receiver);
+    for (arg, &kind) in args.iter_mut().skip(offset).zip(kinds) {
+        let fits = match (kind, &*arg) {
+            (b'L' | b'[', Value::R(_)) | (b'J', Value::J(_)) | (b'F', Value::F(_)) | (b'D', Value::D(_)) => true,
+            (b'Z' | b'B' | b'S' | b'C' | b'I', Value::I(_)) => true,
+            _ => false,
+        };
+        if !fits {
+            *arg = conform(kind, arg);
+        }
+    }
+}
+
+/// `adapt_return` given the return type's first byte.
+fn adapt_return_kind(kind: u8, value: Value) -> Value {
+    match kind {
+        b'V' => Value::Void,
+        kind => conform(kind, &value),
+    }
+}
+
 /// Converts arguments to what a method's descriptor expects, unboxing and boxing the way `LambdaMetafactory` does.
 pub fn adapt_arguments(descriptor: &str, has_receiver: bool, args: &[Value]) -> Vec<Value> {
     let parameters = crate::descriptor::parameters(descriptor);
@@ -1354,20 +1551,6 @@ pub fn adapt_arguments(descriptor: &str, has_receiver: bool, args: &[Value]) -> 
         out.push(conform(parameter.as_bytes()[0], arg));
     }
     out
-}
-
-fn adapt_return(descriptor: &str, value: Value) -> Value {
-    match crate::descriptor::return_type(descriptor).as_bytes()[0] {
-        b'V' => Value::Void,
-        kind => conform(kind, &value),
-    }
-}
-
-fn conform_to(erased: &str, value: Value) -> Value {
-    match crate::descriptor::return_type(erased).as_bytes()[0] {
-        b'V' => Value::Void,
-        kind => conform(kind, &value),
-    }
 }
 
 /// Boxes a primitive as the wrapper of its own type.

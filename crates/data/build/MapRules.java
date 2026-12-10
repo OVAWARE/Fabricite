@@ -37,14 +37,13 @@ public class MapRules {
             }
             decorations.append('[').append(type.showOnItemFrame()).append(',').append(type.trackCount()).append(']');
         }
-        StringBuilder banners = new StringBuilder();
-        for (DyeColor color : DyeColor.values()) {
-            Holder<MapDecorationType> type = new MapBanner(BlockPos.ZERO, color, Optional.empty()).getDecoration();
-            if (banners.length() > 0) {
-                banners.append(',');
-            }
-            banners.append("[\"").append(color.getSerializedName()).append("\",")
-                .append(BuiltInRegistries.MAP_DECORATION_TYPE.getId(type.value())).append(']');
+        // Map banners are world code the converted game (which runs this for modded builds) does not have: there the
+        // list is null, and the build takes vanilla's (see crates/data/build/extractor.rs).
+        String banners;
+        try {
+            banners = "[" + banners() + "]";
+        } catch (RuntimeException | LinkageError unavailable) {
+            banners = "null";
         }
         StringBuilder bannerBlocks = new StringBuilder();
         for (Block block : BuiltInRegistries.BLOCK) {
@@ -59,8 +58,21 @@ public class MapRules {
             out.write("{\"states\":[" + states + "]");
             out.write(",\"water\":" + MapColor.WATER.id);
             out.write(",\"decorations\":[" + decorations + "]");
-            out.write(",\"banners\":[" + banners + "]");
+            out.write(",\"banners\":" + banners);
             out.write(",\"banner_blocks\":[" + bannerBlocks + "]}");
         }
+    }
+
+    static StringBuilder banners() {
+        StringBuilder banners = new StringBuilder();
+        for (DyeColor color : DyeColor.values()) {
+            Holder<MapDecorationType> type = new MapBanner(BlockPos.ZERO, color, Optional.empty()).getDecoration();
+            if (banners.length() > 0) {
+                banners.append(',');
+            }
+            banners.append("[\"").append(color.getSerializedName()).append("\",")
+                .append(BuiltInRegistries.MAP_DECORATION_TYPE.getId(type.value())).append(']');
+        }
+        return banners;
     }
 }

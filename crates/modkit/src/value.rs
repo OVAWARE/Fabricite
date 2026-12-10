@@ -275,7 +275,7 @@ pub enum Kind {
     Builder(String),
     Boxed(Boxed),
     Array(Array),
-    Lambda(Lambda),
+    Lambda(std::rc::Rc<Lambda>),
     Map(JMap),
     List(Vec<Value>),
     Set(Vec<Value>),
@@ -648,6 +648,48 @@ pub struct Lambda {
     pub erased: &'static str,
     pub target: Target,
     pub captured: Vec<Value>,
+    /// The descriptors above, read once.
+    pub shape: LambdaShape,
+}
+
+/// What a lambda's call needs from its descriptors, worked out when the lambda is made (`LambdaShape::of`) rather
+/// than on every call.
+#[derive(Clone, Copy)]
+pub struct LambdaShape {
+    /// The first byte of each of the target's parameter types (`I`, `L`, `[`, ...), after any receiver.
+    pub parameters: &'static [u8],
+    /// The first byte of the target's return type; `L` for a constructor.
+    pub target_return: u8,
+    /// The first byte of the erased interface method's return type.
+    pub erased_return: u8,
+    /// How many parameters the erased interface method has.
+    pub erased_count: u8,
+}
+
+impl LambdaShape {
+    pub fn of(target: &Target, erased: &str) -> LambdaShape {
+        let descriptor = match target {
+            Target::Mod { descriptor, .. } | Target::Outside { descriptor, .. } | Target::Construct { descriptor, .. } => *descriptor,
+        };
+        let parameters: Vec<u8> = crate::descriptor::parameter_kinds(descriptor).collect();
+        let target_return = match target {
+            Target::Construct { .. } => b'L',
+            _ => crate::descriptor::return_type(descriptor).as_bytes()[0],
+        };
+        LambdaShape {
+            parameters: crate::cache::intern_bytes(&parameters),
+            target_return,
+            erased_return: crate::descriptor::return_type(erased).as_bytes()[0],
+            erased_count: crate::descriptor::parameter_count(erased).min(255) as u8,
+        }
+    }
+}
+
+impl Lambda {
+    pub fn new(interface: &'static str, method: &'static str, erased: &'static str, target: Target, captured: Vec<Value>) -> Lambda {
+        let shape = LambdaShape::of(&target, erased);
+        Lambda { interface, method, erased, target, captured, shape }
+    }
 }
 
 /// One step of a built comparator: extract a key (or take the value itself) and compare, or delegate to a comparator.

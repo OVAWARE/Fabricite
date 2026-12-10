@@ -81,7 +81,8 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let root = manifest_dir.ancestors().nth(2).expect("the crate sits two folders below the workspace");
     let vanilla = Vanilla::for_build_script(&manifest_dir);
-    let cache = Cache::open(root, &vanilla);
+    // A modded build's tables come from the converted mods, which the cache does not know about.
+    let cache = if Vanilla::modded().is_some() { None } else { Cache::open(root, &vanilla) };
     if let Some(cache) = &cache {
         match cache.restore(&out_dir) {
             Ok(true) => return,
@@ -101,8 +102,19 @@ fn main() {
 fn generate(manifest_dir: &Path, root: &Path, vanilla: &Vanilla, out_dir: &Path) {
     let reports = vanilla.reports();
     let resources = vanilla.resources();
-    let registries = read_json(&reports.join("registries.json"));
-    let blocks = read_json(&reports.join("blocks.json"));
+    let modded = Vanilla::modded().is_some();
+    let mut extractions: Vec<&Extraction> = EXTRACTIONS.to_vec();
+    if modded {
+        extractions.push(&extractor::REPORTS);
+    }
+    extractor::run(manifest_dir, vanilla, out_dir, &extractions);
+    // The block and registry reports list the mods' entries too in a modded build.
+    let listed = if modded { out_dir.to_path_buf() } else { reports.clone() };
+    let mut registries = read_json(&reports.join("registries.json"));
+    if modded {
+        registries = merge_registries(registries, read_json(&out_dir.join("registries.json")));
+    }
+    let blocks = read_json(&listed.join("blocks.json"));
     let packets = read_json(&reports.join("packets.json"));
     let version_path = resources.join("version.json");
     let version = read_json(&version_path);
@@ -114,7 +126,6 @@ fn generate(manifest_dir: &Path, root: &Path, vanilla: &Vanilla, out_dir: &Path)
     let classes = network::serverbound_classes(&resources);
     generate_packets(&packets, &classes, &mut out);
     let network = network::generate(manifest_dir, &resources, &registries, &mut out);
-    extractor::run(manifest_dir, vanilla, out_dir, &EXTRACTIONS);
     let steps: Vec<Step> = vec![
         Box::new(|out| physics::generate(state_count, out)),
         Box::new(|out| block_rules::generate(state_count, out)),
@@ -185,6 +196,42 @@ fn generate(manifest_dir: &Path, root: &Path, vanilla: &Vanilla, out_dir: &Path)
         inputs::watch(&jar);
     }
     inputs::watch(&cache::java_release(vanilla));
+}
+
+/// A modded build's registries: the converted game's report where it lists a registry in full (vanilla's entries,
+/// with the same ids, then the mods'), vanilla's report for the registries the converted game never fills (they
+/// hold no mod entries, since a mod registering into one would have filled it), and the registries mods add.
+fn merge_registries(vanilla: Map<String, Value>, converted: Map<String, Value>) -> Map<String, Value> {
+    let mut merged = Map::new();
+    let mut next_id = vanilla.len();
+    for (name, registry) in &vanilla {
+        let ours = &registry["entries"];
+        let theirs = converted.get(name).map(|registry| &registry["entries"]);
+        let complete = theirs.is_some_and(|theirs| {
+            object(ours, name).iter().all(|(entry, value)| theirs.get(entry).is_some_and(|other| other["protocol_id"] == value["protocol_id"]))
+        });
+        if complete {
+            let mut taken = converted[name].clone();
+            taken["protocol_id"] = registry["protocol_id"].clone();
+            merged.insert(name.clone(), taken);
+        } else {
+            if let Some(theirs) = theirs
+                && object(theirs, name).len() > object(ours, name).len()
+            {
+                panic!("the converted game's {name} registry has entries vanilla's ids disagree with");
+            }
+            merged.insert(name.clone(), registry.clone());
+        }
+    }
+    for (name, registry) in converted {
+        if !merged.contains_key(&name) {
+            let mut added = registry;
+            added["protocol_id"] = Value::from(next_id);
+            next_id += 1;
+            merged.insert(name, added);
+        }
+    }
+    merged
 }
 
 pub(crate) fn read_json(path: &Path) -> Map<String, Value> {

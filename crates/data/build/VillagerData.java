@@ -76,14 +76,20 @@ public class VillagerData {
             professions.add(entry);
         }
         root.add("professions", professions);
-        java.lang.reflect.Field byBiome = VillagerType.class.getDeclaredField("BY_BIOME");
-        byBiome.setAccessible(true);
-        java.util.Map<?, ?> biomes = (java.util.Map<?, ?>) byBiome.get(null);
-        java.util.TreeMap<String, String> sorted = new java.util.TreeMap<>();
-        biomes.forEach((biome, type) -> sorted.put(((ResourceKey<?>) biome).identifier().toString(), ((ResourceKey<?>) type).identifier().toString()));
-        JsonObject types = new JsonObject();
-        sorted.forEach(types::addProperty);
-        root.add("villager_type_by_biome", types);
+        // Villager types are entity code the converted game (which runs this for modded builds) does not have: there
+        // this is null, and the build takes vanilla's (see crates/data/build/extractor.rs).
+        try {
+            java.lang.reflect.Field byBiome = VillagerType.class.getDeclaredField("BY_BIOME");
+            byBiome.setAccessible(true);
+            java.util.Map<?, ?> biomes = (java.util.Map<?, ?>) byBiome.get(null);
+            java.util.TreeMap<String, String> sorted = new java.util.TreeMap<>();
+            biomes.forEach((biome, type) -> sorted.put(((ResourceKey<?>) biome).identifier().toString(), ((ResourceKey<?>) type).identifier().toString()));
+            JsonObject types = new JsonObject();
+            sorted.forEach(types::addProperty);
+            root.add("villager_type_by_biome", types);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            root.add("villager_type_by_biome", com.google.gson.JsonNull.INSTANCE);
+        }
         Files.writeString(Path.of(args[0]), root.toString());
     }
 }

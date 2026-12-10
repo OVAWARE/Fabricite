@@ -199,9 +199,24 @@ public class BlockInteractions {
         throw new IllegalStateException(type + " has no " + name);
     }
 
+    // The vanilla owners' inline ranges, for when no class file can be read (the extractor running converted with
+    // mods, where mods' blocks inherit spawnAfterBreak from these). The JVM run reads them from the bytecode.
+    static IntProvider knownExperience(Class<?> owner) {
+        if (owner == SculkSensorBlock.class || owner == SculkShriekerBlock.class) {
+            return ConstantInt.of(5);
+        }
+        if (owner == RedStoneOreBlock.class) {
+            return UniformInt.of(1, 5);
+        }
+        return null;
+    }
+
     static IntProvider inlineExperience(Class<?> owner) throws IOException {
         byte[] bytes;
         try (InputStream in = owner.getResourceAsStream(owner.getSimpleName() + ".class")) {
+            if (in == null) {
+                return knownExperience(owner);
+            }
             bytes = in.readAllBytes();
         }
         ClassModel model = ClassFile.of().parse(bytes);

@@ -47,6 +47,19 @@ pub fn discover(folder: &Path, validator: &DirectoryValidator) -> BTreeMap<Strin
             found.insert(pack.id.clone(), pack);
         }
     }
+    for pack in crate::game::converted_mods::mod_data_packs() {
+        let pack = Pack {
+            id: format!("mod/{}", pack.id),
+            title: Tag::String(pack.name.to_owned()),
+            description: Tag::String(format!("{} resources", pack.name)),
+            source: PackSource::Mod,
+            compatible: true,
+            features: Features::defaults(),
+            position: Position::Top,
+            contents: Contents::BuiltIn(&pack.files),
+        };
+        found.insert(pack.id.clone(), pack);
+    }
     if let Err(error) = discover_folder(folder, validator, &mut found) {
         log::warn(&format!("Failed to list packs in {}\n{error}", folder.display()));
     }

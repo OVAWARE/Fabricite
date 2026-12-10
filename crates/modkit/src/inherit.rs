@@ -357,8 +357,16 @@ fn list_method(name: &str, descriptor: &str) -> Option<Native> {
     Some(native)
 }
 
+/// Whether an object's own converted class (or a converted superclass) has the method.
+fn own_method(rt: &Rt<'_>, this: &Value, name: &str, descriptor: &str) -> bool {
+    let Some(obj) = this.r() else {
+        return false;
+    };
+    let class = rt.class_name(&obj);
+    rt.find_method(&class, name, descriptor).is_some_and(|method| method.code.is_some())
+}
+
 fn collection_method(name: &str, descriptor: &str) -> Option<Native> {
-    let _ = descriptor;
     let native: Native = match name {
         "isEmpty" => |rt, _, args| Ok(boolean(virtual_call(rt, &args[0], "java/util/Collection", "size", "()I", &[])?.i() == 0)),
         "contains" => |rt, _, args| {
@@ -392,7 +400,31 @@ fn collection_method(name: &str, descriptor: &str) -> Option<Native> {
             }
             Ok(boolean(changed))
         },
-        "add" => |rt, _, _| Err(rt.throwable("java/lang/UnsupportedOperationException", None)),
+        // AbstractQueue's add, remove() and element() are built on the subclass's offer, poll and peek (Guava's
+        // cache queues); a collection without offer cannot add.
+        "add" => |rt, _, args| {
+            if !own_method(rt, &args[0], "offer", "(Ljava/lang/Object;)Z") {
+                return Err(rt.throwable("java/lang/UnsupportedOperationException", None));
+            }
+            if virtual_call(rt, &args[0], "java/util/Queue", "offer", "(Ljava/lang/Object;)Z", &args[1..2])?.z() {
+                return Ok(boolean(true));
+            }
+            Err(rt.throwable("java/lang/IllegalStateException", Some("Queue full".to_owned())))
+        },
+        "remove" if descriptor == "()Ljava/lang/Object;" => |rt, _, args| {
+            let head = virtual_call(rt, &args[0], "java/util/Queue", "poll", "()Ljava/lang/Object;", &[])?;
+            if head.is_null() {
+                return Err(rt.throwable("java/util/NoSuchElementException", None));
+            }
+            Ok(head)
+        },
+        "element" => |rt, _, args| {
+            let head = virtual_call(rt, &args[0], "java/util/Queue", "peek", "()Ljava/lang/Object;", &[])?;
+            if head.is_null() {
+                return Err(rt.throwable("java/util/NoSuchElementException", None));
+            }
+            Ok(head)
+        },
         "iterator" | "listIterator" => |rt, _, args| {
             let items = list_elements(rt, &args[0])?;
             Ok(Value::of(Obj::new(Kind::Iter { items, at: 0, source: None, removed: 0 })))

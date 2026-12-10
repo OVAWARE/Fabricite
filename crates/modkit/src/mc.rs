@@ -658,13 +658,13 @@ pub fn get_static(rt: &mut Rt<'_>, class: &'static str, field: &'static str, des
 pub fn replaced_init(rt: &mut Rt<'_>, class: &'static str) -> JResult<()> {
     if class == "net/minecraft/util/Util" {
         let nanos = |interface: &'static str, method: &'static str| {
-            Value::of(Obj::new(Kind::Lambda(crate::value::Lambda {
+            Value::of(Obj::new(Kind::Lambda(std::rc::Rc::new(crate::value::Lambda::new(
                 interface,
                 method,
-                erased: "()J",
-                target: crate::value::Target::Outside { call: Call::Static, owner: "java/lang/System", name: "nanoTime", descriptor: "()J" },
-                captured: Vec::new(),
-            })))
+                "()J",
+                crate::value::Target::Outside { call: Call::Static, owner: "java/lang/System", name: "nanoTime", descriptor: "()J" },
+                Vec::new(),
+            )))))
         };
         rt.put_static(class, "LOGGER", value(Mc::Logger("Util".to_owned())))?;
         rt.put_static(class, "timeSource", nanos("net/minecraft/util/TimeSource$NanoTimeSource", "getAsLong"))?;
@@ -924,25 +924,35 @@ pub fn call(rt: &mut Rt<'_>, call: Call, owner: &'static str, name: &'static str
             // `toString` and friends come from AbstractMap or AbstractCollection when the class extends them.
             let mut inherited_owner = owner;
             if owner == "java/lang/Object" && matches!(name, "toString" | "hashCode") {
-                let class = rt.class_name(&receiver);
-                if rt.is_subclass(&class, "java/util/Map") {
-                    inherited_owner = "java/util/AbstractMap";
-                } else if rt.is_subclass(&class, "java/util/Collection") {
-                    inherited_owner = "java/util/AbstractCollection";
-                }
+                let class = rt.class_name_static(&receiver);
+                let key = class.as_ptr() as usize;
+                inherited_owner = match rt.state.object_methods_from.get(&key) {
+                    Some(found) => found,
+                    None => {
+                        let found = if rt.is_subclass(class, "java/util/Map") {
+                            "java/util/AbstractMap"
+                        } else if rt.is_subclass(class, "java/util/Collection") {
+                            "java/util/AbstractCollection"
+                        } else {
+                            owner
+                        };
+                        rt.state.object_methods_from.insert(key, found);
+                        found
+                    }
+                };
             }
             if let Some(native) = crate::inherit::method(inherited_owner, name, descriptor) {
                 return run_native(native, rt, descriptor, args);
             }
             // A method the mod class inherits from the game or JDK class it extends (SavedData.setDirty, say).
-            let ancestor = rt.outside_ancestor(&rt.class_name(&receiver));
+            let ancestor = rt.outside_ancestor_static(rt.class_name_static(&receiver));
             if ancestor != owner
-                && let Some(native) = crate::inherit::method(leak_class(&ancestor), name, descriptor)
+                && let Some(native) = crate::inherit::method(ancestor, name, descriptor)
             {
                 return run_native(native, rt, descriptor, args);
             }
             if ancestor != owner
-                && let Some(native) = resolve(rt, leak_class(&ancestor), name, descriptor)
+                && let Some(native) = resolve(rt, ancestor, name, descriptor)
             {
                 return run_native(native, rt, descriptor, args);
             }
@@ -977,6 +987,25 @@ pub fn call(rt: &mut Rt<'_>, call: Call, owner: &'static str, name: &'static str
         eprintln!("[trace]   (no bridge for {owner}.{name} on a {} receiver: {:?})", rt.class_name(&receiver), &*receiver.borrow());
     }
     Err(rt.unsupported(&format!("{owner}.{name}{descriptor}")))
+}
+
+/// The native a virtual call on a receiver of class `class` (one of the JDK kinds `Rt::invoke_at` caches) reaches
+/// through `call`: the receiver's class first, then the call's owner. `None` when `call` would take another path.
+pub fn native_for_receiver(rt: &Rt<'_>, class: &'static str, owner: &'static str, name: &'static str, descriptor: &'static str) -> Option<Native> {
+    if name == "<init>" || is_client_class(owner) || matches!(owner, "java/util/Stack" | "java/util/Vector" | "java/util/stream/Stream$Builder" | "java/util/stream/IntStream$Builder" | "java/util/stream/LongStream$Builder" | "java/util/stream/DoubleStream$Builder") {
+        return None;
+    }
+    if class != owner
+        && let Some(native) = resolve(rt, class, name, descriptor)
+    {
+        return Some(native);
+    }
+    resolve(rt, owner, name, descriptor)
+}
+
+/// Runs a native as `call` does.
+pub fn run_cached_native(native: Native, rt: &mut Rt<'_>, descriptor: &'static str, args: &[Value]) -> JResult<Value> {
+    run_native(native, rt, descriptor, args)
 }
 
 fn leak_class(class: &str) -> &'static str {
@@ -1375,6 +1404,10 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
         (Family::Vec3, "add") => |rt, descriptor, args| vec_combine(rt, descriptor, args, |a, b| a + b),
         (Family::Vec3, "subtract") => |rt, descriptor, args| vec_combine(rt, descriptor, args, |a, b| a - b),
         (Family::Vec3, "multiply") => |rt, descriptor, args| vec_combine(rt, descriptor, args, |a, b| a * b),
+        // Rotations about an axis, with Mth's table sines as vanilla's Vec3 uses them.
+        (Family::Vec3, "xRot") => |rt, _, args| vec_rotate(rt, args, |[x, y, z], cos, sin| [x, y * cos + z * sin, z * cos - y * sin]),
+        (Family::Vec3, "yRot") => |rt, _, args| vec_rotate(rt, args, |[x, y, z], cos, sin| [x * cos + z * sin, y, z * cos - x * sin]),
+        (Family::Vec3, "zRot") => |rt, _, args| vec_rotate(rt, args, |[x, y, z], cos, sin| [x * cos + y * sin, y * cos - x * sin, z]),
         (Family::Vec3, "vectorTo") => |rt, _, args| {
             let (a, b) = (vec_of(rt, args, 0)?, vec_of(rt, args, 1)?);
             Ok(value(Mc::Vec3([b[0] - a[0], b[1] - a[1], b[2] - a[2]])))
@@ -2192,7 +2225,14 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
             Ok(string(text.get(start..end.min(text.len())).unwrap_or_default()))
         },
         // ---- the game's bootstrap: Calcite has run it by the time converted code asks ----
-        ("net/minecraft/server/Bootstrap", "checkBootstrapCalled" | "bootStrap" | "validate") => |_, _, _| Ok(Value::Void),
+        ("net/minecraft/server/Bootstrap", "checkBootstrapCalled" | "validate") => |_, _, _| Ok(Value::Void),
+        // A program that bootstraps the game itself (Calcite's data extractors) gets frozen registries, as it would.
+        ("net/minecraft/server/Bootstrap", "bootStrap") => |rt, _, _| {
+            for error in rt.freeze_registries() {
+                eprintln!("{error}");
+            }
+            Ok(Value::Void)
+        },
         // Fabric's particle type factories, over the converted game's particle types. A complex type keeps its codecs
         // (or the functions that make them from the type) in fields of its own, which `codec`/`streamCodec` read.
         ("net/fabricmc/fabric/api/particle/v1/FabricParticleTypes", "simple") => |rt, descriptor, args| {
@@ -2763,6 +2803,13 @@ fn vec_of(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<[f64; 3]> {
         Mc::BlockPos(position) => Ok(position.map(f64::from)),
         _ => Err(rt.throwable("java/lang/ClassCastException", Some("not a Vec3".to_owned()))),
     }
+}
+
+/// `Vec3.xRot`/`yRot`/`zRot`: a rotation about one axis, with Mth's table sines as vanilla's Vec3 uses them.
+fn vec_rotate(rt: &mut Rt<'_>, args: &[Value], rotate: fn([f64; 3], f64, f64) -> [f64; 3]) -> JResult<Value> {
+    let a = vec_of(rt, args, 0)?;
+    let radians = f64::from(args[1].f());
+    Ok(value(Mc::Vec3(rotate(a, f64::from(crate::mth::cos(radians)), f64::from(crate::mth::sin(radians))))))
 }
 
 fn vec_combine(rt: &Rt<'_>, descriptor: &str, args: &[Value], combine: fn(f64, f64) -> f64) -> JResult<Value> {

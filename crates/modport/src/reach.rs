@@ -395,6 +395,8 @@ const BRIDGE_BUILT: &[&str] = &[
     "net/minecraft/world/item/crafting/RecipeType",
     "net/minecraft/world/item/crafting/RecipeSerializer",
     "net/minecraft/core/component/DataComponents",
+    // Frozen once the mods have registered their content (`Rt::freeze_registries`).
+    "net/minecraft/core/MappedRegistry",
 ];
 
 /// Works out what can run, given the mixin classes (all of whose methods are roots).
@@ -417,7 +419,7 @@ pub fn reach(batch: &Batch, mixin_classes: &HashSet<String>) -> Reach {
     let mut roots: Vec<String> = Vec::new();
     for jar in batch.mods.iter().filter(|jar| !jar.library) {
         for entry in &jar.entrypoints {
-            let (Entry::Initializer(class) | Entry::ModClass(class) | Entry::Subscriber(class)) = entry;
+            let (Entry::Initializer(class) | Entry::ModClass(class) | Entry::Subscriber(class) | Entry::Main(class)) = entry;
             roots.push(class.clone());
         }
     }

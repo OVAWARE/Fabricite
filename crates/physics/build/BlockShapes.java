@@ -227,6 +227,19 @@ public class BlockShapes {
         return (VoxelShape) field.get(null);
     }
 
+    /**
+     * The shape a strider stands on in lava. Read from a strider made without its constructor; where that cannot be
+     * done (the converted game, which has no entities, runs this for modded builds) it is the shape
+     * Strider.getLiquidCollisionShape builds.
+     */
+    static VoxelShape striderLiquid() {
+        try {
+            return strider().getLiquidCollisionShape();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return Block.column(16.0, 0.0, 8.0);
+        }
+    }
+
     static Strider strider() throws ReflectiveOperationException {
         Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
@@ -303,7 +316,7 @@ public class BlockShapes {
             + ",\"scaffolding_unstable_bottom\":" + id(named(ScaffoldingBlock.class, "SHAPE_UNSTABLE_BOTTOM"))
             + ",\"scaffolding_below_block\":" + id(named(ScaffoldingBlock.class, "SHAPE_BELOW_BLOCK"))
             + ",\"powder_snow_falling\":" + id(named(PowderSnowBlock.class, "FALLING_COLLISION_SHAPE"))
-            + ",\"strider_liquid\":" + id(strider().getLiquidCollisionShape()) + "}";
+            + ",\"strider_liquid\":" + id(striderLiquid()) + "}";
         try (BufferedWriter out = Files.newBufferedWriter(Path.of(args[0]), StandardCharsets.UTF_8)) {
             out.write("{\"shapes\":[");
             out.write(String.join(",", shapes));

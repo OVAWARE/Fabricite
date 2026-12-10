@@ -41,6 +41,88 @@ impl ConvertedMods {
     }
 }
 
+/// A converted mod's data pack: the `data/` files of its jar, as Fabric loads each mod's resources as a built-in
+/// pack.
+pub struct ModDataPack {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub files: Vec<calcite_data::PackFile>,
+}
+
+/// The data packs of the converted mods (libraries have none), each mod's files sorted by namespace and path as the
+/// pack system looks them up. Non-text files (structure templates) are left out.
+pub fn mod_data_packs() -> &'static [ModDataPack] {
+    static PACKS: std::sync::OnceLock<Vec<ModDataPack>> = std::sync::OnceLock::new();
+    PACKS.get_or_init(|| {
+        calcite_mods::all()
+            .into_iter()
+            .filter(|def| !def.id.starts_with("library:"))
+            .filter_map(|def| {
+                let mut files: Vec<calcite_data::PackFile> = def
+                    .resources
+                    .iter()
+                    .filter_map(|(path, bytes)| {
+                        let (namespace, path) = path.strip_prefix("data/")?.split_once('/')?;
+                        let text = std::str::from_utf8(bytes).ok()?;
+                        load_conditions_hold(text).then_some(calcite_data::PackFile { namespace, path, text })
+                    })
+                    .collect();
+                files.sort_by(|a, b| (a.namespace, a.path).cmp(&(b.namespace, b.path)));
+                (!files.is_empty()).then_some(ModDataPack { id: def.id, name: def.name, files })
+            })
+            .collect()
+    })
+}
+
+/// Whether a mod is present, for Fabric's `fabric:all_mods_loaded` and `fabric:any_mods_loaded`: a converted mod,
+/// or something Calcite itself provides (the game, Fabric Loader and Fabric API's modules).
+fn mod_loaded(id: &str) -> bool {
+    matches!(id, "minecraft" | "java" | "fabricloader" | "fabric-api" | "fabric")
+        || id.starts_with("fabric-")
+        || calcite_mods::all().iter().any(|def| def.id == id)
+}
+
+/// Fabric API's resource conditions (`fabric:load_conditions`): a JSON file of a mod's data pack whose conditions
+/// do not all hold is not loaded. Conditions a mod registers itself in code are taken as holding, as their defaults
+/// (such as Farmer's Delight's config switches) mostly do.
+fn load_conditions_hold(text: &str) -> bool {
+    const KEY: &str = "fabric:load_conditions";
+    if !text.contains(KEY) {
+        return true;
+    }
+    let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text) else {
+        return true;
+    };
+    match file.get(KEY) {
+        Some(serde_json::Value::Array(conditions)) => conditions.iter().all(condition_holds),
+        Some(condition) => condition_holds(condition),
+        None => true,
+    }
+}
+
+fn condition_holds(condition: &serde_json::Value) -> bool {
+    let strings = |key: &str| -> Vec<&str> { condition.get(key).and_then(serde_json::Value::as_array).map(|values| values.iter().filter_map(serde_json::Value::as_str).collect()).unwrap_or_default() };
+    let nested = |key: &str| -> Vec<&serde_json::Value> { condition.get(key).and_then(serde_json::Value::as_array).map(|values| values.iter().collect()).unwrap_or_default() };
+    match condition.get("condition").and_then(serde_json::Value::as_str).unwrap_or_default() {
+        "fabric:all_mods_loaded" => strings("values").into_iter().all(mod_loaded),
+        "fabric:any_mods_loaded" => strings("values").into_iter().any(mod_loaded),
+        "fabric:not" => !condition.get("value").is_some_and(condition_holds),
+        "fabric:and" => nested("values").into_iter().all(condition_holds),
+        "fabric:or" => nested("values").into_iter().any(condition_holds),
+        "fabric:true" => true,
+        "fabric:registry_contains" => {
+            let registry = condition.get("registry").and_then(serde_json::Value::as_str).unwrap_or("minecraft:item");
+            let registry = if registry.contains(':') { registry.to_owned() } else { format!("minecraft:{registry}") };
+            strings("values").into_iter().all(|entry| {
+                let entry = if entry.contains(':') { entry.to_owned() } else { format!("minecraft:{entry}") };
+                calcite_data::registry(&registry).is_none_or(|known| known.id_of(&entry).is_some())
+            })
+        }
+        // Tags and feature flags are only known once the packs load; mod-defined conditions run mod code.
+        _ => true,
+    }
+}
+
 fn mod_text_tag(text: &ModText, failure: bool) -> Tag {
     if failure {
         // Command failures are red unless the mod chose a colour.
@@ -545,5 +627,20 @@ impl Game {
         if let super::Listener::Play(player) = &mut peer.listener {
             player.set_abilities_from_mods(abilities, &commands);
         }
+    }
+}
+
+#[cfg(test)]
+mod load_condition_tests {
+    use super::load_conditions_hold;
+
+    #[test]
+    fn fabric_conditions_decide_whether_a_file_loads() {
+        assert!(load_conditions_hold(r#"{"type":"minecraft:crafting_shaped"}"#));
+        assert!(!load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"fabric:all_mods_loaded","values":["create"]}]}"#));
+        assert!(load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"fabric:all_mods_loaded","values":["minecraft","fabric-api"]}]}"#));
+        assert!(load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"fabric:not","value":{"condition":"fabric:any_mods_loaded","values":["create"]}}]}"#));
+        assert!(!load_conditions_hold(r#"{"fabric:load_conditions":{"condition":"fabric:or","values":[{"condition":"fabric:all_mods_loaded","values":["create"]}]}}"#));
+        assert!(load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"farmersdelight:vanilla_crates_enabled"}]}"#));
     }
 }

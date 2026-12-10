@@ -1,19 +1,10 @@
-use std::env;
 use std::path::Path;
-use std::process::Command;
 
 use calcite_vanilla::Vanilla;
 
 pub fn run(manifest_dir: &Path, vanilla: &Vanilla, source: &str, out_dir: &Path, args: &[&Path]) {
-    let classpath = env::join_paths(vanilla.classpath()).expect("classpath entries contain a separator");
-    let status = Command::new(vanilla.java())
-        .arg("-cp")
-        .arg(classpath)
-        .arg(manifest_dir.join(source))
-        .args(args)
-        .current_dir(out_dir)
-        .status()
-        .unwrap_or_else(|error| panic!("cannot start java for {source}: {error}"));
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|arg| arg.as_os_str()).collect();
+    let status = vanilla.run_extractor(&manifest_dir.join(source), &args, out_dir);
     assert!(status.success(), "{source} failed with {status}");
     println!("cargo::rerun-if-changed={}", manifest_dir.join(source).display());
 }

@@ -1,5 +1,7 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
 
 pub struct Vanilla {
     pub version: String,
@@ -51,6 +53,40 @@ impl Vanilla {
         println!("cargo::rerun-if-changed={}", vanilla.repository().join("vanilla.toml").display());
         println!("cargo::rerun-if-changed={}", vanilla.game_jar().display());
         vanilla
+    }
+
+    /// For a modded build, the calcite-modrun binary that runs the extractors on the converted game with the mods
+    /// loaded: `CALCITE_MODDED` names it (scripts/mods.sh sets it). Without it the extractors run on the JVM against
+    /// vanilla, and the generated tables hold vanilla's blocks only.
+    pub fn modded() -> Option<PathBuf> {
+        println!("cargo::rerun-if-env-changed=CALCITE_MODDED");
+        let runner = PathBuf::from(std::env::var_os("CALCITE_MODDED").filter(|value| !value.is_empty())?);
+        assert!(runner.is_file(), "CALCITE_MODDED names {}, which is not a file", runner.display());
+        println!("cargo::rerun-if-changed={}", runner.display());
+        Some(runner)
+    }
+
+    /// Runs one Java extractor source with its arguments in `dir`: on the JVM, or converted for a modded build (see
+    /// `modded`).
+    pub fn run_extractor(&self, source: &Path, args: &[&OsStr], dir: &Path) -> ExitStatus {
+        let mut command = match Vanilla::modded() {
+            Some(runner) => {
+                let mut command = Command::new(runner);
+                command.arg("extract").arg(source).arg(args.len().to_string());
+                command
+            }
+            None => {
+                let classpath = std::env::join_paths(self.classpath()).expect("classpath entries contain a separator");
+                let mut command = Command::new(self.java());
+                command.arg("-cp").arg(classpath).arg(source);
+                command
+            }
+        };
+        command
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap_or_else(|error| panic!("cannot start the extractor {}: {error}", source.display()))
     }
 
     pub fn dir(&self) -> &Path {

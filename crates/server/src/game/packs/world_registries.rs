@@ -20,7 +20,8 @@ pub fn known_pack(pack: &Pack, names: &KnownPackNames) -> Option<KnownPack> {
     let id = match pack.source {
         PackSource::BuiltIn => names.core.clone(),
         PackSource::Feature => pack.id.clone(),
-        PackSource::World => return None,
+        // A mod's registry entries are sent whole: a client may not have the same mod pack.
+        PackSource::World | PackSource::Mod => return None,
     };
     Some(KnownPack { namespace: names.namespace.clone(), id, version: VERSION_ID.to_owned() })
 }

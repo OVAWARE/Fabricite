@@ -320,3 +320,129 @@ pub fn bug_report_link(link: &str) -> Result<Vec<u8>, EncodeError> {
     write_utf(&mut out, link, MAX_STRING)?;
     Ok(out)
 }
+
+/// The channel of Fabric API's registry sync (`fabric-registry-sync-v0`).
+pub const FABRIC_REGISTRY_SYNC_CHANNEL: &str = "fabric:registry/sync";
+
+/// Fabric's registry sync: the raw id of every entry of the given registries, so that a modded Fabric client
+/// renumbers its own registries to match the server's. Each registry is `(name, entries in raw id order)`.
+///
+/// The layout is `RegistrySyncPayload`'s: registries grouped by namespace, each registry's entries grouped by
+/// namespace and then into runs of consecutive raw ids, a run giving its first id as the distance from the last id
+/// written in that registry. The `minecraft` namespace is written as an empty string.
+pub fn fabric_registry_sync(registries: &[(&str, &[&str])]) -> Result<Vec<u8>, EncodeError> {
+    fn namespace_of(id: &str) -> (&str, &str) {
+        id.split_once(':').unwrap_or(("minecraft", id))
+    }
+    fn optimized(namespace: &str) -> &str {
+        if namespace == "minecraft" { "" } else { namespace }
+    }
+    let mut out = Vec::new();
+    write_varint(&mut out, clientbound::CUSTOM_PAYLOAD);
+    write_utf(&mut out, FABRIC_REGISTRY_SYNC_CHANNEL, MAX_STRING)?;
+    let mut groups: Vec<(&str, Vec<(&str, &[&str])>)> = Vec::new();
+    for &(name, entries) in registries {
+        let (namespace, path) = namespace_of(name);
+        match groups.iter_mut().find(|(group, _)| *group == namespace) {
+            Some((_, members)) => members.push((path, entries)),
+            None => groups.push((namespace, vec![(path, entries)])),
+        }
+    }
+    write_varint(&mut out, groups.len() as i32);
+    for (namespace, members) in &groups {
+        write_utf(&mut out, optimized(namespace), MAX_STRING)?;
+        write_varint(&mut out, members.len() as i32);
+        for (path, entries) in members {
+            write_utf(&mut out, path, MAX_STRING)?;
+            // Attributes: only OPTIONAL (bit 0) is sent, and these registries are required.
+            out.push(0);
+            let mut by_namespace: Vec<(&str, Vec<(i32, &str)>)> = Vec::new();
+            for (raw, entry) in entries.iter().enumerate() {
+                let (namespace, path) = namespace_of(entry);
+                let raw = raw as i32;
+                match by_namespace.iter_mut().find(|(group, _)| *group == namespace) {
+                    Some((_, ids)) => ids.push((raw, path)),
+                    None => by_namespace.push((namespace, vec![(raw, path)])),
+                }
+            }
+            write_varint(&mut out, by_namespace.len() as i32);
+            let mut last = 0;
+            for (namespace, ids) in &by_namespace {
+                write_utf(&mut out, optimized(namespace), MAX_STRING)?;
+                let mut runs: Vec<&[(i32, &str)]> = Vec::new();
+                let mut start = 0;
+                for index in 1..=ids.len() {
+                    if index == ids.len() || ids[index].0 != ids[index - 1].0 + 1 {
+                        runs.push(&ids[start..index]);
+                        start = index;
+                    }
+                }
+                write_varint(&mut out, runs.len() as i32);
+                for run in runs {
+                    write_varint(&mut out, run[0].0 - last);
+                    write_varint(&mut out, run.len() as i32);
+                    for &(raw, path) in run {
+                        write_utf(&mut out, path, MAX_STRING)?;
+                        last = raw;
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod fabric_registry_sync_tests {
+    use super::*;
+
+    /// `RegistrySyncPayload.read`, as Fabric's client decodes the packet.
+    fn decode(body: &[u8]) -> Vec<(String, Vec<(String, i32)>)> {
+        let mut reader = Reader::new(body);
+        assert_eq!(reader.varint().unwrap(), clientbound::CUSTOM_PAYLOAD);
+        assert_eq!(reader.utf(MAX_STRING).unwrap(), FABRIC_REGISTRY_SYNC_CHANNEL);
+        let full = |namespace: String| if namespace.is_empty() { "minecraft".to_owned() } else { namespace };
+        let mut registries = Vec::new();
+        for _ in 0..reader.varint().unwrap() {
+            let namespace = full(reader.utf(MAX_STRING).unwrap());
+            for _ in 0..reader.varint().unwrap() {
+                let name = format!("{namespace}:{}", reader.utf(MAX_STRING).unwrap());
+                assert_eq!(reader.u8().unwrap(), 0);
+                let mut entries = Vec::new();
+                let mut last = 0;
+                for _ in 0..reader.varint().unwrap() {
+                    let entry_namespace = full(reader.utf(MAX_STRING).unwrap());
+                    for _ in 0..reader.varint().unwrap() {
+                        let mut raw = last + reader.varint().unwrap();
+                        for _ in 0..reader.varint().unwrap() {
+                            entries.push((format!("{entry_namespace}:{}", reader.utf(MAX_STRING).unwrap()), raw));
+                            last = raw;
+                            raw += 1;
+                        }
+                    }
+                }
+                registries.push((name, entries));
+            }
+        }
+        registries
+    }
+
+    #[test]
+    fn round_trips_through_fabrics_reader() {
+        let blocks = ["minecraft:air", "minecraft:stone", "farmersdelight:stove", "minecraft:dirt", "farmersdelight:basket", "farmersdelight:skillet"];
+        let items = ["minecraft:air", "farmersdelight:knife"];
+        let body = fabric_registry_sync(&[("minecraft:block", &blocks), ("minecraft:item", &items), ("mymod:thing", &["mymod:a"])]).unwrap();
+        let decoded = decode(&body);
+        let expected = |entries: &[&str]| entries.iter().enumerate().map(|(raw, name)| ((*name).to_owned(), raw as i32)).collect::<Vec<_>>();
+        let mut found: Vec<_> = decoded.into_iter().map(|(name, mut entries)| {
+            entries.sort_by_key(|(_, raw)| *raw);
+            (name, entries)
+        }).collect();
+        found.sort();
+        assert_eq!(found, vec![
+            ("minecraft:block".to_owned(), expected(&blocks)),
+            ("minecraft:item".to_owned(), expected(&items)),
+            ("mymod:thing".to_owned(), expected(&["mymod:a"])),
+        ]);
+    }
+}

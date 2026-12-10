@@ -12,6 +12,9 @@ pub enum Entry {
     Initializer(String),
     ModClass(String),
     Subscriber(String),
+    /// A program (`static main(String[])`) that runs only when asked for, such as Calcite's data extractors
+    /// (`calcite:main` entrypoints in `fabric.mod.json`).
+    Main(String),
 }
 
 pub struct ModJar {
@@ -118,6 +121,9 @@ pub fn read_jar(source: &str, bytes: Vec<u8>, out: &mut Vec<ModJar>) -> Result<(
                 let class = class.split("::").next().unwrap_or_default().replace('.', "/");
                 jar.entrypoints.push(Entry::Initializer(class));
             }
+        }
+        for (class, _) in json_strings(metadata["entrypoints"].get("calcite:main")) {
+            jar.entrypoints.push(Entry::Main(class.replace('.', "/")));
         }
         configs = json_strings(metadata.get("mixins"));
         nested = metadata["jars"].as_array().map(|jars| jars.iter().filter_map(|jar| jar["file"].as_str().map(str::to_owned)).collect()).unwrap_or_default();

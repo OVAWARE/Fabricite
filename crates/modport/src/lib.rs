@@ -20,6 +20,20 @@ pub fn convert(jars: &[&Path], libraries: &[&Path], options: &codegen::Options) 
         let bytes = std::fs::read(jar).map_err(|error| format!("{}: {error}", jar.display()))?;
         model::read_jar(&jar.display().to_string(), bytes, &mut mods).map_err(|error| format!("{}: {error}", jar.display()))?;
     }
+    // A provided jar (Fabric API) whose code Calcite implements can still ship data, such as the convention tags:
+    // its data pack is kept, as a mod with no code.
+    for jar in &mut mods {
+        if jar.provided && jar.data_files > 0 {
+            jar.classes.clear();
+            jar.entrypoints.clear();
+            jar.mixins.clear();
+            jar.client_mixins.clear();
+            jar.mixin_plugins.clear();
+            jar.resources.retain(|(name, _)| name.starts_with("data/"));
+            jar.provided = false;
+            jar.problems.push("code provided by Calcite (Fabric API); only its data pack is kept".to_owned());
+        }
+    }
     mods.retain(|jar| !jar.client_only && !jar.provided);
     let mut mods = model::dedupe(mods);
     for library in libraries {
@@ -112,7 +126,6 @@ pub const VANILLA_NATIVE: &[&str] = &[
     "net/minecraft/util/thread/",
     "net/minecraft/util/worldupdate/",
     "net/minecraft/nbt/NbtIo",
-    "net/minecraft/util/Mth",
     "net/minecraft/resources/Identifier",
     "net/minecraft/resources/ResourceKey",
     "net/minecraft/world/phys/Vec3",

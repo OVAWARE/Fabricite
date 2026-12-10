@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 
 public class PathfindingBlocks {
@@ -49,8 +50,8 @@ public class PathfindingBlocks {
     public static void main(String[] args) throws IOException {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        MultiPackResourceManager resources = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
-        TagLoader.loadTagsForExistingRegistries(resources, new RegistryAccess.ImmutableRegistryAccess(List.<Registry<?>>of(BuiltInRegistries.BLOCK, BuiltInRegistries.FLUID))).forEach(Registry.PendingTags::apply);
+        MultiPackResourceManager resources = vanillaResources();
+        loadShippedTags(resources, List.<Registry<?>>of(BuiltInRegistries.BLOCK, BuiltInRegistries.FLUID));
         int states = Block.BLOCK_STATE_REGISTRY.size();
         int[] shipped = pathfindable(states);
         bindFluidTags(List.of(), List.of());
@@ -78,7 +79,7 @@ public class PathfindingBlocks {
         check(states, base, rules, List.of(), every, "every fluid in lava");
         check(states, base, rules, every, List.of(), "every fluid in water");
         check(states, base, rules, every, every, "every fluid in both tags");
-        TagLoader.loadTagsForExistingRegistries(resources, new RegistryAccess.ImmutableRegistryAccess(List.<Registry<?>>of(BuiltInRegistries.FLUID))).forEach(Registry.PendingTags::apply);
+        loadShippedTags(resources, List.<Registry<?>>of(BuiltInRegistries.FLUID));
         int[] again = pathfindable(states);
         for (int id = 0; id < states; id++) {
             if (again[id] != shipped[id] || again[id] != predicted(base[id], rules.get(id))) {
@@ -135,6 +136,27 @@ public class PathfindingBlocks {
             }
         }
         return found;
+    }
+
+    /**
+     * The vanilla data pack, or null where it cannot be read: the converted game (which runs this for modded builds,
+     * and only for the mods' blocks; see crates/pathfinding/build/main.rs) has no pack resources.
+     */
+    static MultiPackResourceManager vanillaResources() {
+        try {
+            return new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
+        } catch (RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    /** The shipped tags of these registries; without the pack, the shipped water and lava tags only. */
+    static void loadShippedTags(MultiPackResourceManager resources, List<Registry<?>> registries) {
+        if (resources != null) {
+            TagLoader.loadTagsForExistingRegistries(resources, new RegistryAccess.ImmutableRegistryAccess(registries)).forEach(Registry.PendingTags::apply);
+            return;
+        }
+        bindFluidTags(List.of(Fluids.WATER, Fluids.FLOWING_WATER), List.of(Fluids.LAVA, Fluids.FLOWING_LAVA));
     }
 
     static void bindFluidTags(List<Fluid> water, List<Fluid> lava) {
