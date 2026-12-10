@@ -35,7 +35,7 @@ The owner expects real progress reports and does not want claims of "done" that 
 
 | Phase | Content | State |
 |---|---|---|
-| 1. Registries and sync | Load mods before the world. Extend Calcite's block, state, item and fluid tables at startup. Fabric registry sync for modded clients. Mod data packs (recipes, loot, tags). | **In progress.** Mod registration works; tables, sync and data packs are not done. |
+| 1. Registries and sync | Load mods before the world. Extend Calcite's block, state, item and fluid tables at startup. Fabric registry sync for modded clients. Mod data packs (recipes, loot, tags). | **In progress.** Mod registration works. Tables are generated at build time by running Calcite's extractors converted (see "Modded builds" in section 3). Registry sync and mod data packs are written. None of it has been tried with a client. |
 | 2. Blocks and items in the world | Placing, breaking, drops, `use`, neighbour updates, ticks, item use, all through the mods' converted code | Not started |
 | 3. Block entities, menus (UIs), custom packets | `BlockEntity` tick/save/load, `MenuType` and screens over the network, mod payloads | Not started |
 | 4. Fluids, entities and mobs | Mod fluids, entity types, AI, spawning | Not started |
@@ -100,6 +100,32 @@ A phase is only done when it works with a real Fabric client in game, not just i
   - They are caused by timeouts, "Can't keep up" and the JVM printing `Picked up JAVA_TOOL_OPTIONS`.
   - A pristine upstream checkout fails the same way, so they are environmental and not regressions.
   - They were last run before this session's runtime changes and have not been re-run since.
+
+### Modded builds: Calcite's tables with mod blocks
+
+Calcite's per-state tables (shapes, light, sounds, physics, interactions, ...) are generated at build time by Java extractors in `crates/*/build/*.java`. For a modded build, `scripts/mods.sh` converts those extractors along with the mods. It then builds the server with `CALCITE_MODDED` set to a `calcite-modrun` binary, and the build scripts run `calcite-modrun extract` instead of the JVM. The tables come out with the mods' blocks after vanilla's.
+
+- **Nothing is specific to a mod.** A mod's behaviour comes only from converting its code; fixes go in the converter or the runtime.
+- **Extractors that may fail** in a modded build are listed in `VANILLA_IN_MODDED_BUILDS` (`crates/data/build/extractor.rs`); vanilla's JVM output is used for them. They are CommandTrees, DebugNames, GameEvents, GameRuleDefinitions, EnvironmentAttributes, SlotRanges, AttributeDefaults, MobEffectDefinitions, EntityTypeDefinitions, EntityDataLayouts, SpawnRules and CraftingData. A top-level JSON key written as `null` is filled from vanilla's output.
+- **Mod classes in the generators.** The generators map a block's declaring classes to Calcite's ported rules. In a modded build, an unknown (mod) class takes the rule of its vanilla base class (`crates/data/build/unmapped.rs`). Each such class is listed in `OUT_DIR/mod-hooks.txt` with a cargo warning: those are the places where phase 2 must run the mod's own code. A vanilla build still fails on an unknown class.
+- **Runtime pieces this needed:**
+  - Constants of natively answered vanilla classes are evaluated at conversion (`crates/modport/src/constants.rs`, written to the `calcite/native-constants.txt` resource and answered by `mc::native_constant`).
+  - Reference equality follows Java's box caches (`Rt::strings_equal`).
+  - Accessors and invokers of mixins woven into converted classes have generated bodies.
+  - `CALCITE_TRACE=1` traces converted `throw`s with their Java stack.
+- **State (FD + Fabric API):** every required extractor runs on the converted game (`scripts/modded-extract.py`). A full `scripts/mods.sh` server build has **not** completed yet.
+
+Test an extraction without building the server (about 2 minutes, after `scripts/extractors.sh`, a conversion that includes `target/calcite-extractors.jar`, and a release build of `calcite-modrun`):
+
+```
+scripts/modded-extract.py target/release/calcite-modrun /some/out/dir
+```
+
+It prints the extractors that failed; the full log, with Java stacks, is `extract.log` in that folder.
+
+### Resource conditions
+
+`fabric:load_conditions` are applied as a data load lists files (`converted_mods::load_conditions_hold`, called from `packs/resources.rs`). Fabric's built-in conditions are answered by the server. Condition types that mods register (`ResourceConditions.register`) are run through the mod's converted code (`crates/modkit/src/conditions.rs`): the codec reads the condition through `JsonOps`, then `test` decides. Mods start after the first data load, so those conditions count as holding until `Game::decide_mod_conditions` runs; if one does not hold, the data loads again. Only the mods' own packs are filtered, not world data packs.
 
 ### Earlier work (before the vanilla-conversion phase)
 
@@ -191,18 +217,14 @@ scripts/moditer.sh --skip-convert --profile scripts/sim/startup.script       # c
 
 1. **Speed first.** Every later step is slower to iterate on while bootstrap takes this long.
    - Retake the callgrind profile and fix what it shows.
-   - Then make lambda calls cheap: precompute arity in `Lambda`, and use a direct path for converted lambda targets.
+   - Lambda shapes are now cached per target and erased descriptor (`LambdaShape`), and native call sites are cached. The profile from before that is stale.
    - Make collection natives in-place.
    - Reconsider `stacker` per call.
    - Re-run `scripts/modbench.sh` and record the numbers in `crates/modport/README.md`.
    - Target: vanilla bootstrap well under 2 s in release.
-2. **Phase 1: extend the tables.**
-   - Calcite's per-state tables are static generated arrays: `STATE_TO_BLOCK`, `STATE_PHYSICS`, `STATE_LIGHT`, `STATE_SOUNDS`, `STATE_RULES`, `STATE_INTERACTIONS`, `STATE_FLUIDS`, `STATE_PLACING`, `STATE_MAP_COLORS`, `BLOCKS`, ...
-   - They are read in about 12 accessors in `crates/data/src/*.rs`, plus about 15 more in `crates/physics` (`STATE_SHAPES`, `BLOCK_SHAPE_RULES`), `crates/worldgen` (`STATE_TRAITS`, `BLOCK_SURVIVE`, `BLOCK_FIRE`, ...) and `crates/server/src/game/spawning`.
-   - Plan: add a runtime extension, installed once at startup before the world loads, that each accessor falls back to for ids at or above the vanilla count.
-   - Fill it for mod states by calling the converted vanilla methods on the mod's `BlockState` objects. The Java extractors in `crates/data/build/*.java` show exactly which methods and arguments produce each table. Running them converted is the other option.
-3. **Registry sync.** Use Fabric's registry sync protocol (`fabric-registry-sync-v0`, configuration phase) so a modded client's ids match the server's. Vanilla's synchronized registries also need the mod entries.
-4. **Mod data packs.** Recipes, loot tables, tags and advancements from mod jars (`data/`) need loading into Calcite's data systems.
+2. **Phase 1: the tables.** Done at build time instead of the runtime extension once planned: see "Modded builds" in section 3. What remains is getting the full build through and reading `mod-hooks.txt`.
+3. **Finish the modded build and test it with a client.** Run `scripts/mods.sh` with FD and Fabric API to the end, read `mod-hooks.txt`, start the server and join with a Fabric client that has the same mods. Registry sync (`crates/server/src/registry_sync.rs`, `fabric:registry/sync`) and the mod data packs are written but untested in game.
+4. **Mod data packs in world data.** Only the mods' own packs are filtered by resource conditions; Fabric filters every pack's JSON.
 5. **Consider converting most of Fabric API** instead of providing it.
    - Its mixins into the now-converted vanilla definitions, such as registry sync, object builders and the item API, would then simply work, instead of being re-implemented as natives one by one.
    - Keep the world-facing parts (events, networking, lifecycle, commands) provided, because Calcite fires those events natively.
