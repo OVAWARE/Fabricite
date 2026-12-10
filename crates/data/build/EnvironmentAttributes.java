@@ -15,7 +15,16 @@ import com.google.gson.JsonPrimitive;
 
 public class EnvironmentAttributes {
     private static <T> String defaultJson(EnvironmentAttribute<T> attribute) {
-        return attribute.valueCodec().encodeStart(JsonOps.INSTANCE, attribute.defaultValue()).getOrThrow().toString();
+        try {
+            return attribute.valueCodec().encodeStart(JsonOps.INSTANCE, attribute.defaultValue()).getOrThrow().toString();
+        } catch (UnsupportedOperationException missing) {
+            // Run converted with mods, the biome codecs are Calcite's own and cannot encode: the one attribute of that
+            // kind defaults to no spawns, which vanilla writes so.
+            if (attribute.type() == AttributeTypes.MOB_SPAWN_SETTINGS) {
+                return "{\"spawns_by_category\":{},\"spawn_costs\":{}}";
+            }
+            throw missing;
+        }
     }
 
     public static void main(String[] args) throws IOException, ReflectiveOperationException {

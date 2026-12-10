@@ -1582,6 +1582,11 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
         (Family::Identifier, "getNamespace") => |rt, _, args| Ok(string(identifier_part(rt, args, 0)?)),
         (Family::Identifier, "getPath") => |rt, _, args| Ok(string(identifier_part(rt, args, 1)?)),
         (Family::Identifier, "toString") => |rt, _, args| Ok(string(this(rt, args)?.text())),
+        // The path alone for the default namespace, as command feedback and game rule names print it.
+        (Family::Identifier, "toShortString") => |rt, _, args| {
+            let text = this(rt, args)?.text();
+            Ok(string(text.strip_prefix("minecraft:").map_or_else(|| text.clone(), str::to_owned)))
+        },
         (Family::Identifier, "equals") => |rt, _, args| jdk::equals(rt, &args[0], &args[1]).map(boolean),
         (Family::Identifier, "hashCode") => |rt, _, args| jdk::hash_code(rt, &args[0]).map(Value::I),
 
@@ -2801,7 +2806,10 @@ fn vec_of(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<[f64; 3]> {
     match handle(rt, args, index)? {
         Mc::Vec3(position) => Ok(position),
         Mc::BlockPos(position) => Ok(position.map(f64::from)),
-        _ => Err(rt.throwable("java/lang/ClassCastException", Some("not a Vec3".to_owned()))),
+        _ => {
+            let found = args.get(index).and_then(Value::r).map_or_else(|| "null".to_owned(), |obj| rt.class_name(&obj));
+            Err(rt.throwable("java/lang/ClassCastException", Some(format!("{found} is not a Vec3"))))
+        }
     }
 }
 

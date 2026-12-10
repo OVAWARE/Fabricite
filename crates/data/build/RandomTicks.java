@@ -130,10 +130,10 @@ public class RandomTicks {
         return growers.toString();
     }
 
-    // The data generator's keys read as null when the extractor runs converted with mods (Calcite answers the
+    // The data generator's keys (or their identifiers) read as null when the extractor runs converted with mods (Calcite answers the
     // generator's classes itself): their vanilla names then.
     static String keyName(ResourceKey<?> key, String vanilla) {
-        return key == null ? vanilla : key.identifier().toString();
+        return key == null || key.identifier() == null ? vanilla : key.identifier().toString();
     }
 
     public static void main(String[] args) throws IOException, ReflectiveOperationException {

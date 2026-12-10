@@ -244,7 +244,18 @@ impl<'a> Rt<'a> {
     }
 
     pub fn throw_ref(&self, exception: Ref) -> Thrown {
-        exception.map_or_else(|| self.null_pointer(), Thrown)
+        match exception {
+            Some(exception) => {
+                // A converted `throw`: traced as well, so an exception a mod or vanilla constructs itself shows where.
+                if self.state.trace.is_some() {
+                    let class = self.class_name(&exception);
+                    let message = self.message_of(&exception);
+                    self.print_trace(&class, message.as_deref());
+                }
+                Thrown(exception)
+            }
+            None => self.null_pointer(),
+        }
     }
 
     /// The text of an exception as Java would print it, with its class and message.
@@ -1352,17 +1363,28 @@ impl<'a> Rt<'a> {
             Err(thrown) => return vec![format!("vanilla's registries failed to load: {}", self.describe(&thrown))],
         };
         let mut errors = Vec::new();
+        // Registries whose contents live in vanilla code Calcite answers itself (worldgen, dialogs, game tests...):
+        // they stay empty, as without this pass, so they are listed once rather than reported one by one.
+        let mut unconverted = Vec::new();
         for (key, loader) in loaders {
             if let Err(thrown) = self.invoke(Call::Interface, "java/util/function/Supplier", "get", "()Ljava/lang/Object;", &[loader]) {
                 let name = match key.r() {
                     Some(key) => self.to_string(&key).unwrap_or_default(),
                     None => String::new(),
                 };
-                errors.push(format!("vanilla registry {name} failed to load: {}", self.describe(&thrown)));
+                let error = self.describe(&thrown);
+                if error.starts_with("java.lang.UnsupportedOperationException: Calcite has no Rust version") {
+                    unconverted.push(name);
+                } else {
+                    errors.push(format!("vanilla registry {name} failed to load: {error}"));
+                }
             }
         }
         if self.state.trace.is_some() {
             eprintln!("[trace] vanilla registry loaders ran in {:?}", started.elapsed());
+            if !unconverted.is_empty() {
+                eprintln!("[trace] {} vanilla registries stay empty (their contents are not converted): {}", unconverted.len(), unconverted.join(", "));
+            }
         }
         errors
     }
