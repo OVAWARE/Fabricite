@@ -260,6 +260,34 @@ pub fn generate(batch: &Batch, options: &Options) -> Output {
     Output { stats: all_stats, files, resources, problems }
 }
 
+/// The body Mixin generates for an accessor or invoker of a mixin woven into `target`.
+fn accessor_function(function: &str, target: &str, member: &crate::classfile::Member, spec: &AccessorSpec) -> String {
+    let owner = rust_string(target);
+    let is_static = member.is_static();
+    let body = match spec {
+        AccessorSpec::Get(field) => {
+            let descriptor = rust_string(calcite_modkit::descriptor::return_type(&member.descriptor));
+            if is_static {
+                format!("rt.get_static({owner}, {}, {descriptor})", rust_string(field))
+            } else {
+                format!("rt.get_field({owner}, {}, {descriptor}, &args[0].r())", rust_string(field))
+            }
+        }
+        AccessorSpec::Set(field) => {
+            if is_static {
+                format!("rt.put_static({owner}, {}, args[0].clone()).map(|()| Value::Void)", rust_string(field))
+            } else {
+                format!("rt.put_field({owner}, {}, &args[0].r(), args[1].clone()).map(|()| Value::Void)", rust_string(field))
+            }
+        }
+        AccessorSpec::Invoke(method) => {
+            let call = if is_static { "Call::Static" } else { "Call::Virtual" };
+            format!("rt.invoke({call}, {owner}, {}, {}, args)", rust_string(method), rust_string(&member.descriptor))
+        }
+    };
+    format!("pub fn {function}(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {{ {body} }}\n\n")
+}
+
 impl Context<'_> {
     fn rewrite_for<'a>(&'a self, class: &'a ClassFile) -> Option<Rewrite<'a>> {
         let mixin = &self.mixins[*self.mixin_index.get(&class.name)?];
@@ -377,6 +405,17 @@ impl Context<'_> {
                     fields.push(field_info(field));
                 }
                 for (index, member) in mixin_class.methods.iter().enumerate() {
+                    // An accessor or invoker becomes what Mixin generates for it: a read or write of the target's
+                    // field, or a call of its method, in place of the stub (or abstract method) the mixin declares.
+                    if let Some((_, _, spec)) = mixin.accessors.iter().find(|(name, descriptor, _)| *name == member.name && *descriptor == member.descriptor) {
+                        let function = format!("accessor_{mixin_index}_{index}");
+                        text.push_str(&accessor_function(&function, &class.name, member, spec));
+                        match methods.iter_mut().find(|(name, descriptor, ..)| *name == member.name && *descriptor == member.descriptor) {
+                            Some(existing) => existing.3 = Some(function),
+                            None => methods.push((member.name.clone(), member.descriptor.clone(), member.is_static(), Some(function), None, Some(member))),
+                        }
+                        continue;
+                    }
                     if mixin.is_shadow(&member.name) || member.code.is_none() || member.name == "<init>" || member.name == "<clinit>" {
                         continue;
                     }
