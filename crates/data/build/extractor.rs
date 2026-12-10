@@ -62,6 +62,12 @@ pub fn run(manifest_dir: &Path, vanilla: &Vanilla, out_dir: &Path, extractions: 
                 extraction.source
             );
             println!("cargo::warning={} does not run on the converted game yet: vanilla's data is used", extraction.source);
+            // An extractor that writes a whole folder (its output is ".") runs on the JVM again, into the real
+            // folder: copying the vanilla folder would replace the other extractors' converted output.
+            if extraction.outputs.iter().any(|output| shipped.join(output).is_dir()) {
+                run_with(manifest_dir, vanilla, out_dir, &[*extraction], None);
+                continue;
+            }
             for output in extraction.outputs {
                 std::fs::copy(shipped.join(output), out_dir.join(output)).expect("the extractor wrote its output");
             }

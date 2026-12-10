@@ -193,6 +193,7 @@ pub fn generate(manifest_dir: &Path, vanilla: &Vanilla, out_dir: &Path) {
     let mut states = Vec::new();
     let mut fire = Vec::new();
     let mut unmapped = BTreeSet::new();
+    let mut mod_hooks = Vec::new();
     for line in text.lines() {
         let fields: Vec<&str> = line.split(' ').collect();
         match fields[..] {
@@ -218,8 +219,14 @@ pub fn generate(manifest_dir: &Path, vanilla: &Vanilla, out_dir: &Path) {
                 assert!(fluid < 5 && amount <= 8 && flags & 0xFF0 == 0, "an extracted state is out of range");
                 states.push(flags | fluid << 4 | amount << 8);
             }
+            // A mod's override (modded builds only): its block took the vanilla rule below it.
+            ["hook", hook, class] => mod_hooks.push(format!("{hook} from {class}")),
             _ => panic!("{EXTRACTOR} wrote the unexpected line {line}"),
         }
+    }
+    if !mod_hooks.is_empty() {
+        println!("cargo::warning={} mod overrides of block hooks take vanilla's rule until mod code runs in the world: see {}", mod_hooks.len(), out_dir.join("mod-hooks.txt").display());
+        fs::write(out_dir.join("mod-hooks.txt"), mod_hooks.join("\n") + "\n").expect("OUT_DIR is writable");
     }
     let unmapped: Vec<String> = unmapped.into_iter().collect();
     assert!(unmapped.is_empty(), "these hooks come from classes no rule maps, so their behaviour is not ported:

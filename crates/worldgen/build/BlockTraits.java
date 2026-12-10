@@ -36,11 +36,25 @@ public class BlockTraits {
     static final int COLLISION_FULL = 1 << 25;
     static final int FLAMMABLE = 1 << 31;
 
+    /** Overrides in mods' classes (modded builds run this on the converted game): the hook takes the rule of the
+     *  vanilla class below them, and each is listed, the mod behaviour Calcite does not run in the world yet. */
+    static final java.util.Set<String> MOD_HOOKS = new java.util.TreeSet<>();
+
+    static boolean modClass(Class<?> type, String hook) {
+        if (type.getName().startsWith("net.minecraft.")) {
+            return false;
+        }
+        MOD_HOOKS.add(hook + " " + type.getSimpleName());
+        return true;
+    }
+
     static String declaringClass(Class<?> type, String name, Class<?>... parameters) {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             try {
                 current.getDeclaredMethod(name, parameters);
-                return current.getSimpleName();
+                if (!modClass(current, name)) {
+                    return current.getSimpleName();
+                }
             } catch (NoSuchMethodException missing) {
             }
         }
@@ -53,7 +67,9 @@ public class BlockTraits {
             try {
                 current.getDeclaredMethod("updateShape", BlockState.class, LevelReader.class, ScheduledTickAccess.class, BlockPos.class,
                     Direction.class, BlockPos.class, BlockState.class, RandomSource.class);
-                chain.add(current.getSimpleName());
+                if (!modClass(current, "updateShape")) {
+                    chain.add(current.getSimpleName());
+                }
             } catch (NoSuchMethodException missing) {
             }
         }
@@ -90,6 +106,9 @@ public class BlockTraits {
                 String placeOn = declaringClass(block.getClass(), "mayPlaceOn", BlockState.class, BlockGetter.class, BlockPos.class);
                 String doublePlant = block instanceof DoublePlantBlock ? "1" : "0";
                 out.write("block " + BuiltInRegistries.BLOCK.getKey(block) + " " + survive + " " + placeOn + " " + supportTag(block) + " " + doublePlant + " " + shapeChain(block.getClass()) + "\n");
+            }
+            for (String hook : MOD_HOOKS) {
+                out.write("hook " + hook + "\n");
             }
             java.lang.reflect.Method igniteOdds = net.minecraft.world.level.block.FireBlock.class.getDeclaredMethod("getIgniteOdds", BlockState.class);
             igniteOdds.setAccessible(true);

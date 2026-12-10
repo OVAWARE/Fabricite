@@ -1488,6 +1488,11 @@ impl<'a> Rt<'a> {
         }
         self.state.registries_frozen = true;
         let mut errors = Vec::new();
+        for (registry, owner, ids) in [("BLOCK", "net/minecraft/world/level/block/Block", "BLOCK_STATE_REGISTRY"), ("FLUID", "net/minecraft/world/level/material/Fluid", "FLUID_STATE_REGISTRY")] {
+            if let Err(thrown) = self.number_late_states(registry, owner, ids) {
+                errors.push(format!("the states of mods' {} entries could not be numbered: {}", registry.to_lowercase(), self.describe(&thrown)));
+            }
+        }
         let frozen = (|| -> JResult<Vec<Value>> {
             let root = self.get_static(REGISTRIES, "REGISTRY", "Lnet/minecraft/core/Registry;")?;
             self.invoke(Call::Interface, REGISTRY, "freeze", "()Lnet/minecraft/core/Registry;", std::slice::from_ref(&root))?;
@@ -1517,6 +1522,26 @@ impl<'a> Rt<'a> {
             }
         }
         errors
+    }
+
+    /// Gives the states of blocks (or fluids) registered after vanilla's bootstrap their ids, in registry order, as
+    /// Fabric API does for mods' entries (vanilla numbers only its own, in `Blocks` and `Fluids`): a Fabric client
+    /// numbers them the same way.
+    fn number_late_states(&mut self, registry: &'static str, owner: &'static str, ids: &'static str) -> JResult<()> {
+        const ID_MAPPER: &str = "net/minecraft/core/IdMapper";
+        let entries = self.get_static("net/minecraft/core/registries/BuiltInRegistries", registry, "Lnet/minecraft/core/DefaultedRegistry;")?;
+        let mapper = self.get_static(owner, ids, "Lnet/minecraft/core/IdMapper;")?;
+        for entry in crate::inherit::elements(self, &entries)? {
+            let definition = self.invoke(Call::Virtual, owner, "getStateDefinition", "()Lnet/minecraft/world/level/block/state/StateDefinition;", &[entry])?;
+            let states = self.invoke(Call::Virtual, "net/minecraft/world/level/block/state/StateDefinition", "getPossibleStates", "()Lcom/google/common/collect/ImmutableList;", &[definition])?;
+            for state in crate::inherit::elements(self, &states)? {
+                let known = self.invoke(Call::Virtual, ID_MAPPER, "getId", "(Ljava/lang/Object;)I", &[mapper.clone(), state.clone()])?;
+                if matches!(known, Value::I(-1)) {
+                    self.invoke(Call::Virtual, ID_MAPPER, "add", "(Ljava/lang/Object;)V", &[mapper.clone(), state])?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn construct(&mut self, class: &'static str, descriptor: &'static str, args: &[Value]) -> JResult<Obj> {
