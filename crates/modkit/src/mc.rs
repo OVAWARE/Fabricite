@@ -599,9 +599,17 @@ fn log_formatted(rt: &mut Rt<'_>, logger: &str, level: LogLevel, args: &[Value])
 /// Where the converter leaves the constants it evaluated (`calcite_modport::constants`).
 const NATIVE_CONSTANTS: &str = "calcite/native-constants.txt";
 
-/// A static final of a vanilla class the bridge answers whose value is plain data (a vector, an identifier, a
-/// resource key), as the converter evaluated its static initializer.
-fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str) -> Option<Mc> {
+/// A constant the converter evaluated.
+#[derive(Clone, Debug)]
+pub enum NativeConstant {
+    Handle(Mc),
+    Int(i64),
+    Num(f64),
+}
+
+/// A static final of a vanilla class the bridge answers whose value is plain data (a number, a vector, an
+/// identifier, a resource key), as the converter evaluated its static initializer, given as the field's type.
+fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str, descriptor: &str) -> Option<Value> {
     if rt.state.native_constants.is_none() {
         let mut constants = std::collections::HashMap::new();
         for text in rt.state.mods.iter().filter_map(|def| def.resource(NATIVE_CONSTANTS)).filter_map(|bytes| std::str::from_utf8(bytes).ok()) {
@@ -609,11 +617,19 @@ fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str) -> Option<Mc> {
                 let parts: Vec<&'static str> = line.split('\t').collect();
                 let constant = match parts.as_slice() {
                     [_, _, "V", x, y, z] => match (x.parse(), y.parse(), z.parse()) {
-                        (Ok(x), Ok(y), Ok(z)) => Mc::Vec3([x, y, z]),
+                        (Ok(x), Ok(y), Ok(z)) => NativeConstant::Handle(Mc::Vec3([x, y, z])),
                         _ => continue,
                     },
-                    [_, _, "I", id] => Mc::Identifier((*id).to_owned()),
-                    [_, _, "K", id] => Mc::ResourceKey((*id).to_owned()),
+                    [_, _, "I", id] => NativeConstant::Handle(Mc::Identifier((*id).to_owned())),
+                    [_, _, "K", id] => NativeConstant::Handle(Mc::ResourceKey((*id).to_owned())),
+                    [_, _, "N", number] => match number.parse() {
+                        Ok(number) => NativeConstant::Int(number),
+                        Err(_) => continue,
+                    },
+                    [_, _, "D", number] => match number.parse() {
+                        Ok(number) => NativeConstant::Num(number),
+                        Err(_) => continue,
+                    },
                     _ => continue,
                 };
                 constants.insert((parts[0], parts[1]), constant);
@@ -621,7 +637,15 @@ fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str) -> Option<Mc> {
         }
         rt.state.native_constants = Some(constants);
     }
-    rt.state.native_constants.as_ref().and_then(|constants| constants.get(&(class, field)).cloned())
+    let constant = rt.state.native_constants.as_ref().and_then(|constants| constants.get(&(class, field)).cloned())?;
+    Some(match (constant, descriptor.as_bytes().first()) {
+        (NativeConstant::Handle(handle), Some(b'L')) => value(handle),
+        (NativeConstant::Int(number), Some(b'J')) => Value::J(number),
+        (NativeConstant::Int(number), Some(b'I' | b'S' | b'B' | b'C' | b'Z')) => Value::I(number as i32),
+        (NativeConstant::Num(number), Some(b'D')) => Value::D(number),
+        (NativeConstant::Num(number), Some(b'F')) => Value::F(number as f32),
+        _ => return None,
+    })
 }
 
 pub fn get_static(rt: &mut Rt<'_>, class: &'static str, field: &'static str, descriptor: &str) -> JResult<Value> {
@@ -644,8 +668,8 @@ pub fn get_static(rt: &mut Rt<'_>, class: &'static str, field: &'static str, des
     if let Some(found) = static_value(class, field) {
         return Ok(found);
     }
-    if let Some(found) = native_constant(rt, class, field) {
-        return Ok(value(found));
+    if let Some(found) = native_constant(rt, class, field, descriptor) {
+        return Ok(found);
     }
     if let Some(found) = crate::text::get_static(class, field).or_else(|| crate::bignum::get_static(class, field)).or_else(|| crate::time::get_static(class, field)).or_else(|| crate::executor::get_static(class, field)) {
         return Ok(found);

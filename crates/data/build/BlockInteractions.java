@@ -140,6 +140,15 @@ public class BlockInteractions {
         }
     }
 
+    /** A use duration that does not depend on who uses the item, or -1 when a mod's override needs the entity. */
+    static int fixedUseDuration(Item item) {
+        try {
+            return item.getUseDuration(ItemStack.EMPTY, null);
+        } catch (RuntimeException needsEntity) {
+            return -1;
+        }
+    }
+
     static LevelReader cloneLevel() {
         RegistryAccess registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
         return (LevelReader) Proxy.newProxyInstance(
@@ -401,7 +410,7 @@ public class BlockInteractions {
             }
             String durationClass = declaringClass(item.getClass(), "getUseDuration", new Class<?>[] {ItemStack.class, LivingEntity.class});
             boolean fixed = !durationClass.equals("Item") && !durationClass.equals("InstrumentItem");
-            items.append(',').append(fixed ? item.getUseDuration(ItemStack.EMPTY, null) : -1);
+            items.append(',').append(fixed ? fixedUseDuration(item) : -1);
             String cleaning = Items.BANNER.asList().contains(item) ? "Banner" : Items.DYED_SHULKER_BOX.asList().contains(item) ? "ShulkerBox" : "None";
             items.append(",\"").append(cleaning).append('"');
             int steered = -1;

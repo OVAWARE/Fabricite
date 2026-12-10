@@ -105,6 +105,16 @@ public class BlockBehaviors {
         return !Shapes.joinIsNotEmpty(testShape, aboveShape, BooleanOp.ONLY_FIRST);
     }
 
+    /** The world's chunk limit; null when the converted game cannot compute it (its chunk generation is
+     *  Calcite's own), so a modded build takes vanilla's, which mods do not change. */
+    static String maxChunk() {
+        try {
+            return Integer.toString(ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE);
+        } catch (UnsupportedOperationException unconverted) {
+            return "null";
+        }
+    }
+
     public static void main(String[] args) throws IOException, ReflectiveOperationException {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
@@ -253,7 +263,7 @@ public class BlockBehaviors {
             out.write("],\"blocks\":[");
             out.write(blocks.toString());
             out.write("],\"maxChunk\":");
-            out.write(Integer.toString(ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE));
+            out.write(maxChunk());
             out.write("}");
         }
     }

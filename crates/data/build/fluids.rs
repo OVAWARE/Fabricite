@@ -93,7 +93,7 @@ fn block_rules(block: &Value) -> String {
             .iter()
             .find(|(known_place, known_can_place, _)| *known_place == place && *known_can_place == can_place)
             .map(|(_, _, rule)| *rule)
-            .unwrap_or_else(|| panic!("{} holds liquids through {place} and {can_place}, which are not ported", text(0))),
+            .map_or_else(|| crate::unmapped::or_mod_default(None, "None", "placeLiquid and canPlaceLiquid", &format!("{place} and {can_place}")), |rule| rule),
     };
     let pickup = match text(3) {
         "" => "None",
@@ -101,7 +101,7 @@ fn block_rules(block: &Value) -> String {
             .iter()
             .find(|(known, _)| *known == class)
             .map(|(_, rule)| *rule)
-            .unwrap_or_else(|| panic!("{} is picked up by {class}, which is not ported", text(0))),
+            .map_or_else(|| crate::unmapped::or_mod_default(None, "None", "pickupBlock", class), |rule| rule),
     };
     format!(
         "BlockFluidRules {{ container: LiquidContainer::{container}, pickup: PickupRule::{pickup}, pickup_item: {}, pickup_sound: {} }}",
@@ -117,7 +117,7 @@ fn bucket(bucket: &Value) -> String {
         .iter()
         .find(|(known, _)| *known == class)
         .map(|(_, kind)| *kind)
-        .unwrap_or_else(|| panic!("the bucket class {class} is not ported"));
+        .map_or_else(|| crate::unmapped::or_mod_default(None, "Plain", "the bucket", class), |kind| kind);
     let kind = match kind {
         "Mob" => format!("Mob {{ entity: {}, empty_sound: {} }}", number(&fields[3]), number(&fields[4])),
         plain => plain.to_owned(),

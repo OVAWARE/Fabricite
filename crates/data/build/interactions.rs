@@ -508,21 +508,15 @@ fn explosion(fields: &[Value]) -> String {
             Some((_, trigger)) => format!("Triggered(ExplosionTrigger::{trigger})"),
             None => hooked(&EXPLOSION_HIT_RULES, "onExplosionHit", hit),
         },
-        _ => {
-            crate::unmapped::note("onExplosionHit, wasExploded and dropFromExplosion", &format!("{hit}, {exploded} and {drops}"));
-            "Unmapped".to_owned()
-        }
+        _ => crate::unmapped::or_mod_default(None, "Plain".to_owned(), "onExplosionHit, wasExploded and dropFromExplosion", &format!("{hit}, {exploded} and {drops}")),
     };
     format!("ExplosionRule::{rule}")
 }
 
 fn clone_rule(fields: &[Value]) -> String {
     let class = text(&fields[HOOKS + 9]);
-    let (_, rule) = CLONE_RULES
-        .iter()
-        .find(|(name, _)| *name == class)
-        .unwrap_or_else(|| panic!("{class}.getCloneItemStack isn't ported"));
-    match *rule {
+    // A mod's override was asked for its item when extracted (or gave the block's own item): that item it is.
+    match crate::unmapped::mapped(&CLONE_RULES, "getCloneItemStack", class) {
         "Item" => format!("CloneRule::Item({})", number(&fields[CLONE_ITEM_FIELD])),
         rule => format!("CloneRule::{rule}"),
     }
@@ -530,11 +524,7 @@ fn clone_rule(fields: &[Value]) -> String {
 
 fn projectile_hit(fields: &[Value]) -> String {
     let class = text(&fields[PROJECTILE_HIT_FIELD]);
-    let (_, rule) = PROJECTILE_HIT_RULES
-        .iter()
-        .find(|(name, _)| *name == class)
-        .unwrap_or_else(|| panic!("{class}.onProjectileHit isn't ported"));
-    format!("ProjectileHitRule::{rule}")
+    format!("ProjectileHitRule::{}", crate::unmapped::mapped(&PROJECTILE_HIT_RULES, "onProjectileHit", class))
 }
 
 fn block(value: &Value) -> String {
@@ -609,18 +599,20 @@ fn item(value: &Value) -> String {
         "Item" => "None",
         "BlockItem" => "Container",
         "BundleItem" => "Bundle",
-        other => panic!("{other}.onDestroyed isn't ported"),
+        other => crate::unmapped::or_mod_default(None, "None", "onDestroyed", other),
     };
     let bundle_clicks = match text(click_class) {
         "Item" => false,
         "BundleItem" => true,
-        other => panic!("{other}.overrideStackedOnOther isn't ported"),
+        other => crate::unmapped::or_mod_default(None, false, "overrideStackedOnOther", other),
     };
     let place_sound = u32::try_from(number(place_sound)).map_or("None".to_owned(), |sound| format!("Some({sound})"));
     let steering = if number(steered) < 0 { "None".to_owned() } else { format!("Some(Steering {{ entity_type: {}, damage: {} }})", number(steered), number(steer_damage)) };
     let use_duration = match text(duration_class) {
         "Item" => "UseDuration::Components".to_owned(),
         "InstrumentItem" => "UseDuration::Instrument".to_owned(),
+        // A mod's duration that depends on who uses the item (the extractor wrote -1).
+        other if number(fixed_duration) < 0 => crate::unmapped::or_mod_default(None, "UseDuration::Components".to_owned(), "getUseDuration", other),
         _ => format!("UseDuration::Fixed({})", number(fixed_duration)),
     };
     let place = if number(block) < 0 {

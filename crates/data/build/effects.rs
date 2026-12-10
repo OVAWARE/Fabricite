@@ -24,7 +24,7 @@ fn kind(name: &str, entry: &Value) -> &'static str {
         Some("WeavingMobEffect") => "EffectKind::Weaving",
         Some("OozingMobEffect") => "EffectKind::Oozing",
         Some("InfestedMobEffect") => "EffectKind::Infested",
-        other => panic!("mob effect {name} is a {other:?}, whose behavior is not ported"),
+        other => crate::unmapped::or_mod_default(None, "EffectKind::Plain", &format!("the effect {name}"), other.unwrap_or("?")),
     }
 }
 

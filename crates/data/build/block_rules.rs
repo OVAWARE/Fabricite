@@ -276,17 +276,15 @@ fn block_rules(block: &Value) -> String {
     let shape = crate::unmapped::mapped(&SHAPE_RULES, "the shape", class(2));
     for (hook, index, ported) in PORTED_HOOKS {
         let owner = class(index);
-        assert!(
-            DEFAULT_HOOK_CLASSES.contains(&owner) || ported.contains(&owner),
-            "{} takes {hook} from {owner}, which is not ported",
-            fields[0]
-        );
+        if !DEFAULT_HOOK_CLASSES.contains(&owner) && !ported.contains(&owner) {
+            crate::unmapped::or_mod_default(None, (), hook, owner);
+        }
     }
     let destroy_event = match (class(PARTICLES), class(ENTITY_PARTICLES)) {
         ("Block", "Block") => DESTROY_EVENT,
         ("StrawBedBlock", "Block") => STRAW_BED_DESTROY_EVENT,
         ("Block", "BaseFireBlock") => NO_EVENT,
-        other => panic!("{} spawns destroy particles from {other:?}, which is not ported", fields[0]),
+        (particles, entity_particles) => crate::unmapped::or_mod_default(None, DESTROY_EVENT, "destroy particles", &format!("{particles} and {entity_particles}")),
     };
     let fall = crate::unmapped::mapped(&FALL_RULES, "fallOn", class(FALL_ON));
     let reduction = fields[FALL_REDUCTION].as_i64().expect("the fall reduction is float bits") as u32;
@@ -294,15 +292,11 @@ fn block_rules(block: &Value) -> String {
     let hurts = match class(FALLING_CLASS) {
         falling if HURTING_FALLS.contains(&falling) => true,
         falling if QUIET_FALLS.contains(&falling) => false,
-        other => panic!("{} changes its falling block from {other}, which is not ported", fields[0]),
+        other => crate::unmapped::or_mod_default(None, false, "the falling block", other),
     };
     let turns_into = fields[TURNS_INTO].as_i64().expect("the block it turns into is a number");
     let restitution = fields[BOUNCE_RESTITUTION].as_i64().expect("the bounce restitution is float bits") as u32;
-    let bounce = BOUNCE_RULES
-        .iter()
-        .find(|(name, _)| *name == class(BOUNCE_ON))
-        .map(|(_, rule)| rule)
-        .unwrap_or_else(|| panic!("{} bounces with {}, which is not ported", fields[0], class(BOUNCE_ON)));
+    let bounce = crate::unmapped::mapped(&BOUNCE_RULES, "updateEntityMovementAfterFallOn", class(BOUNCE_ON));
     format!(
         "BlockRules {{ shape: ShapeRule::{shape}, has_loot: {has_loot}, destroy_event: {destroy_event}, fall: FallRule::{fall}, fall_reduction: f32::from_bits({reduction}), fall_delay: {fall_delay}, hurts_falling: {hurts}, turns_into: {turns_into}, bounce_restitution: f32::from_bits({restitution}), bounce: BounceRule::{bounce} }}"
     )

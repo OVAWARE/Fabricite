@@ -110,7 +110,7 @@ fn known(rules: &[(&str, &'static str)], class: &str) -> &'static str {
         .iter()
         .find(|(name, _)| *name == class)
         .map(|(_, rule)| *rule)
-        .unwrap_or_else(|| panic!("{class} has its own entity inside shape, which is not ported"))
+        .map_or_else(|| crate::unmapped::mapped(rules, "the entity inside shape", class), |rule| rule)
 }
 
 fn list(value: &Value) -> &Vec<Value> {

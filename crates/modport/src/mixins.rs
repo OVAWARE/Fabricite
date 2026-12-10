@@ -131,12 +131,23 @@ fn targets_of(annotation: &Annotation) -> Vec<String> {
     targets
 }
 
-/// Accessor names follow `getFoo`/`setFoo`/`isFoo` and invoker names `callFoo`/`invokeFoo` when no value is given.
+/// Accessor names follow `getFoo`/`setFoo`/`isFoo` and invoker names `callFoo`/`invokeFoo` when no value is given,
+/// as Mixin infers them: a mod's own prefix (`modid$getFoo`) may come first, and a name starting with two capitals (a
+/// constant's, `setRECIPE_PROPERTY_SETS`) keeps its case.
 fn accessor_name(prefixes: &[&str], method: &str) -> String {
+    let unprefixed = match method.split_once('$') {
+        Some((namespace, rest)) if !namespace.is_empty() && namespace.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') => rest,
+        _ => method,
+    };
     for prefix in prefixes {
-        if let Some(rest) = method.strip_prefix(prefix)
+        if let Some(rest) = unprefixed.strip_prefix(prefix)
             && let Some(first) = rest.chars().next()
+            && first.is_uppercase()
         {
+            // As `Introspector.decapitalize`: two leading capitals (a constant, an acronym) keep the case.
+            if rest.chars().nth(1).is_some_and(char::is_uppercase) {
+                return rest.to_owned();
+            }
             return first.to_lowercase().chain(rest.chars().skip(1)).collect();
         }
     }
@@ -242,4 +253,19 @@ pub fn weave_plan(mixins: &[MixinClass], batch: &Batch) -> HashMap<String, Vec<u
         list.sort_by_key(|index| mixins[*index].priority);
     }
     plan
+}
+
+#[cfg(test)]
+mod accessor_name_tests {
+    use super::accessor_name;
+
+    #[test]
+    fn names_are_inferred_as_mixin_does() {
+        assert_eq!(accessor_name(&["get", "is", "set"], "getMaxDamage"), "maxDamage");
+        assert_eq!(accessor_name(&["get", "is", "set"], "isOpen"), "open");
+        assert_eq!(accessor_name(&["get", "is", "set"], "fdrf$setRECIPE_PROPERTY_SETS"), "RECIPE_PROPERTY_SETS");
+        assert_eq!(accessor_name(&["get", "is", "set"], "mymod$getX"), "x");
+        assert_eq!(accessor_name(&["call", "invoke"], "invokeTick"), "tick");
+        assert_eq!(accessor_name(&["get", "is", "set"], "settings"), "settings");
+    }
 }

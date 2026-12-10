@@ -68,7 +68,7 @@ pub fn generate(out_dir: &Path, out: &mut String) {
                 "ignores" => "Ignores",
                 "blocks" => "Blocks",
                 "ZombifiedPiglin" => "WhenAngry",
-                other => panic!("{other} overrides isPreventingPlayerRest in a way that isn't ported"),
+                other => crate::unmapped::or_mod_default(None, "Ignores", "isPreventingPlayerRest", other),
             },
             flag(entry, "mob"),
             match entry["loot_table"].as_str() {

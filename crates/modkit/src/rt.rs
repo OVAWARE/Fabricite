@@ -96,7 +96,7 @@ pub struct ModState {
     pub lambda_shapes: crate::cache::FnvMap<(usize, usize, usize, usize, bool), crate::value::LambdaShape>,
     /// Constants of vanilla classes the bridge answers, as the converter evaluated them (`mc::native_constant`),
     /// read from the vanilla library on first use.
-    pub native_constants: Option<HashMap<(&'static str, &'static str), crate::mc::Mc>>,
+    pub native_constants: Option<HashMap<(&'static str, &'static str), crate::mc::NativeConstant>>,
     pub random: u64,
     /// Which converted method a call reaches, by class, name and descriptor.
     pub(crate) methods_found: crate::cache::SigCache<Option<&'static MethodInfo>>,
