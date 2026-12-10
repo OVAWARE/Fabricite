@@ -24,9 +24,19 @@ import java.util.TreeSet;
 
 public class BlockTransforms {
     static String liquidKind(Block block) throws Exception {
-        Class<?> declaring = block.getClass()
-            .getMethod("placeLiquid", LevelAccessor.class, BlockPos.class, BlockState.class, FluidState.class)
-            .getDeclaringClass();
+        // A mod's block (modded builds run this on the converted game) is judged by the vanilla class it builds on:
+        // what the mod adds is its own code, run as the mod's hook rather than by a ported rule. A block whose vanilla
+        // class takes no liquid keeps itself as it is.
+        Class<?> vanilla = block.getClass();
+        while (!vanilla.getName().startsWith("net.minecraft.")) {
+            vanilla = vanilla.getSuperclass();
+        }
+        Class<?> declaring;
+        try {
+            declaring = vanilla.getMethod("placeLiquid", LevelAccessor.class, BlockPos.class, BlockState.class, FluidState.class).getDeclaringClass();
+        } catch (NoSuchMethodException none) {
+            return "inert";
+        }
         return switch (declaring.getSimpleName()) {
             case "SimpleWaterloggedBlock", "DriedGhastBlock" -> "waterlogged";
             case "SlabBlock" -> "slab";
