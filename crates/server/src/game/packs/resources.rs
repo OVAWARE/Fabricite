@@ -271,7 +271,7 @@ fn embedded(pack: &str, files: &[PackFile], namespace: &str, folder: &str, suffi
     files[first..]
         .iter()
         .take_while(|file| file.namespace == namespace && file.path.starts_with(&inside))
-        .filter(|file| file.path.ends_with(suffix))
+        .filter(|file| file.path.ends_with(suffix) && crate::game::converted_mods::load_conditions_hold(file.text))
         .map(|file| {
             let id = ResourceId {
                 path: file.path.to_owned(),

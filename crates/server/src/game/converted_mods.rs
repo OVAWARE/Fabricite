@@ -64,7 +64,7 @@ pub fn mod_data_packs() -> &'static [ModDataPack] {
                     .filter_map(|(path, bytes)| {
                         let (namespace, path) = path.strip_prefix("data/")?.split_once('/')?;
                         let text = std::str::from_utf8(bytes).ok()?;
-                        load_conditions_hold(text).then_some(calcite_data::PackFile { namespace, path, text })
+                        Some(calcite_data::PackFile { namespace, path, text })
                     })
                     .collect();
                 files.sort_by(|a, b| (a.namespace, a.path).cmp(&(b.namespace, b.path)));
@@ -82,22 +82,38 @@ fn mod_loaded(id: &str) -> bool {
         || calcite_mods::all().iter().any(|def| def.id == id)
 }
 
-/// Fabric API's resource conditions (`fabric:load_conditions`): a JSON file of a mod's data pack whose conditions
-/// do not all hold is not loaded. Conditions a mod registers itself in code are taken as holding, as their defaults
-/// (such as Farmer's Delight's config switches) mostly do.
-fn load_conditions_hold(text: &str) -> bool {
-    const KEY: &str = "fabric:load_conditions";
-    if !text.contains(KEY) {
-        return true;
-    }
-    let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text) else {
+/// Fabric API's resource conditions (`fabric:load_conditions`): a JSON file whose conditions do not all hold is not
+/// loaded. Applied as the files are listed for a data load (`packs::resources`), as Fabric applies them as the
+/// game's loaders read their JSON.
+pub fn load_conditions_hold(text: &str) -> bool {
+    let Some(conditions) = conditions_of(text) else {
         return true;
     };
-    match file.get(KEY) {
-        Some(serde_json::Value::Array(conditions)) => conditions.iter().all(condition_holds),
-        Some(condition) => condition_holds(condition),
-        None => true,
+    match conditions {
+        serde_json::Value::Array(conditions) => conditions.iter().all(condition_holds),
+        condition => condition_holds(&condition),
     }
+}
+
+const CONDITIONS_KEY: &str = "fabric:load_conditions";
+
+fn conditions_of(text: &str) -> Option<serde_json::Value> {
+    if !text.contains(CONDITIONS_KEY) {
+        return None;
+    }
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::Object(mut file)) => file.remove(CONDITIONS_KEY),
+        _ => None,
+    }
+}
+
+/// What the conditions mods registered themselves came to, by the condition's JSON: decided by the mods' own code
+/// once they have started (`Game::decide_mod_conditions`). One not decided yet holds, as Fabric keeps a file whose
+/// condition it cannot read.
+static MOD_CONDITIONS: std::sync::RwLock<Vec<(String, bool)>> = std::sync::RwLock::new(Vec::new());
+
+fn builtin_condition(id: &str) -> bool {
+    id.starts_with("fabric:")
 }
 
 fn condition_holds(condition: &serde_json::Value) -> bool {
@@ -118,8 +134,27 @@ fn condition_holds(condition: &serde_json::Value) -> bool {
                 calcite_data::registry(&registry).is_none_or(|known| known.id_of(&entry).is_some())
             })
         }
-        // Tags and feature flags are only known once the packs load; mod-defined conditions run mod code.
-        _ => true,
+        // Tags and feature flags are only known once the packs load.
+        id if builtin_condition(id) => true,
+        _ => {
+            let key = condition.to_string();
+            MOD_CONDITIONS.read().map_or(true, |decided| decided.iter().find(|(known, _)| *known == key).is_none_or(|(_, holds)| *holds))
+        }
+    }
+}
+
+/// The conditions of mod-registered types in a file's conditions, nested ones included.
+fn mod_conditions(condition: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
+    match condition {
+        serde_json::Value::Array(items) => items.iter().for_each(|item| mod_conditions(item, out)),
+        serde_json::Value::Object(fields) => match fields.get("condition").and_then(serde_json::Value::as_str) {
+            Some(id) if builtin_condition(id) => {
+                fields.values().for_each(|value| mod_conditions(value, out));
+            }
+            Some(_) if !out.contains(condition) => out.push(condition.clone()),
+            _ => {}
+        },
+        _ => {}
     }
 }
 
@@ -502,7 +537,47 @@ impl Game {
             events::start(state, host)
         });
         report(&errors.unwrap_or_default());
+        self.decide_mod_conditions();
         self.fire_mods(&GameEvent::ServerStarting);
+    }
+
+    /// Runs the resource conditions the mods' data names whose types the mods registered themselves (Farmer's
+    /// Delight's config switches, say) through the mods' code. The data loaded before the mods started, taking them
+    /// as holding; if one does not, it loads again.
+    fn decide_mod_conditions(&mut self) {
+        let mut wanted = Vec::new();
+        for pack in mod_data_packs() {
+            for file in &pack.files {
+                if let Some(conditions) = conditions_of(file.text) {
+                    mod_conditions(&conditions, &mut wanted);
+                }
+            }
+        }
+        let mut decided = Vec::new();
+        for condition in wanted {
+            let id = condition.get("condition").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+            let json = condition.to_string();
+            let holds = match self.with_mods(|state, host| calcite_modkit::conditions::test(state, host, &id, &json)).flatten() {
+                Some(Ok(holds)) => holds,
+                Some(Err(error)) => {
+                    log::error(&format!("Failed to test resource condition {id}, keeping the files that name it: {error}"));
+                    true
+                }
+                // No mod registered the type: Fabric cannot read it either, and keeps the file.
+                None => true,
+            };
+            decided.push((json, holds));
+        }
+        let changed = decided.iter().any(|(_, holds)| !holds);
+        if let Ok(mut known) = MOD_CONDITIONS.write() {
+            *known = decided;
+        }
+        if changed {
+            let selected = self.packs.repository.selected_ids().to_vec();
+            if !self.reload_resources(selected) {
+                log::error("Failed to reload data after the mods' resource conditions were decided");
+            }
+        }
     }
 
     /// Fires a game event at the converted mods and says whether a listener cancelled it.
@@ -632,7 +707,7 @@ impl Game {
 
 #[cfg(test)]
 mod load_condition_tests {
-    use super::load_conditions_hold;
+    use super::{MOD_CONDITIONS, conditions_of, load_conditions_hold, mod_conditions};
 
     #[test]
     fn fabric_conditions_decide_whether_a_file_loads() {
@@ -642,5 +717,17 @@ mod load_condition_tests {
         assert!(load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"fabric:not","value":{"condition":"fabric:any_mods_loaded","values":["create"]}}]}"#));
         assert!(!load_conditions_hold(r#"{"fabric:load_conditions":{"condition":"fabric:or","values":[{"condition":"fabric:all_mods_loaded","values":["create"]}]}}"#));
         assert!(load_conditions_hold(r#"{"fabric:load_conditions":[{"condition":"farmersdelight:vanilla_crates_enabled"}]}"#));
+    }
+
+    #[test]
+    fn mod_conditions_follow_what_the_mods_decided() {
+        let file = r#"{"fabric:load_conditions":[{"condition":"fabric:not","value":{"condition":"testmod:switch","on":false}}]}"#;
+        let mut wanted = Vec::new();
+        mod_conditions(&conditions_of(file).unwrap(), &mut wanted);
+        assert_eq!(wanted, vec![serde_json::json!({"condition":"testmod:switch","on":false})]);
+        assert!(!load_conditions_hold(file));
+        *MOD_CONDITIONS.write().unwrap() = vec![(wanted[0].to_string(), false)];
+        assert!(load_conditions_hold(file));
+        MOD_CONDITIONS.write().unwrap().clear();
     }
 }

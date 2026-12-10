@@ -71,7 +71,7 @@ pub fn run(manifest_dir: &Path, vanilla: &Vanilla, out_dir: &Path, extractions: 
             fill_from_vanilla(&out_dir.join(output), &shipped.join(output), extraction.source);
         }
     }
-    assert!(!failed.iter().any(|class| *class == "Reports"), "build/Reports.java failed on the converted game");
+    assert!(!failed.contains(&"Reports"), "build/Reports.java failed on the converted game");
 }
 
 /// Top-level keys of a converted extractor's JSON output that it wrote as null take vanilla's value.

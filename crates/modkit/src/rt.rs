@@ -76,6 +76,8 @@ pub struct ModState {
     pub warned: HashSet<String>,
     /// Reload listeners mods registered with Fabric's resource loader.
     pub reload_listeners: Vec<crate::reload::Listener>,
+    /// Resource condition types mods registered with Fabric API (`crate::conditions`).
+    pub resource_conditions: Vec<crate::conditions::ConditionType>,
     /// Work mods handed to executors, run as ticks pass.
     pub tasks: Vec<crate::executor::Task>,
     /// Java iteration order of the hash and tree collections mods built.

@@ -9,6 +9,7 @@ pub mod bits;
 pub mod boss;
 pub mod class;
 pub mod codecs;
+pub mod conditions;
 pub mod descriptor;
 pub mod events;
 pub mod executor;

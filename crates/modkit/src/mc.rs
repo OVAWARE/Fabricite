@@ -1124,7 +1124,7 @@ pub fn knows_static(class: &str, field: &str, descriptor: &str) -> bool {
 
 #[allow(clippy::too_many_lines)]
 fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
-    if let Some(native) = crate::text::method(owner, name, descriptor).or_else(|| crate::reload::method(owner, name, descriptor)) {
+    if let Some(native) = crate::text::method(owner, name, descriptor).or_else(|| crate::reload::method(owner, name, descriptor)).or_else(|| crate::conditions::method(owner, name, descriptor)) {
         return Some(native);
     }
     if owner == "net/minecraft/util/Mth" {
@@ -2377,10 +2377,8 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
         // Registrations that only matter to the client or to systems Calcite does not have yet: accepted.
         ("net/fabricmc/fabric/api/recipe/v1/sync/RecipeSynchronization", "synchronizeRecipeSerializer")
         | ("net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredientSerializer", "register")
-        | ("net/fabricmc/fabric/api/resource/conditions/v1/ResourceConditions", "register")
         | ("net/fabricmc/fabric/api/lookup/v1/block/BlockApiLookup", "registerForBlockEntity" | "registerForBlockEntities" | "registerForBlocks" | "registerSelf" | "registerFallback")
         | ("net/fabricmc/fabric/api/item/v1/BlockTransformerHelper", _) => |_, _, _| Ok(Value::Void),
-        ("net/fabricmc/fabric/api/resource/conditions/v1/ResourceConditionType", "create") => |_, _, args| Ok(jdk::new_list(args.to_vec())),
         // Left out of the converted Util (VANILLA_REPLACED_METHODS in calcite-modport): no schema check.
         ("net/minecraft/util/Util", "fetchChoiceType") => |_, _, _| Ok(Value::null()),
         ("net/minecraft/server/Bootstrap", "isBootstrapped") => |_, _, _| Ok(boolean(true)),
