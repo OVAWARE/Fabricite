@@ -94,6 +94,9 @@ pub struct ModState {
     pub object_methods_from: crate::cache::FnvMap<usize, &'static str>,
     /// Lambda shapes by where their target and erased descriptors are (`Rt::make_lambda`).
     pub lambda_shapes: crate::cache::FnvMap<(usize, usize, usize, usize, bool), crate::value::LambdaShape>,
+    /// Constants of vanilla classes the bridge answers, as the converter evaluated them (`mc::native_constant`),
+    /// read from the vanilla library on first use.
+    pub native_constants: Option<HashMap<(&'static str, &'static str), crate::mc::Mc>>,
     pub random: u64,
     /// Which converted method a call reaches, by class, name and descriptor.
     pub(crate) methods_found: crate::cache::SigCache<Option<&'static MethodInfo>>,
@@ -792,6 +795,10 @@ impl<'a> Rt<'a> {
                 // Not built after all: the next read tries again rather than finding half-filled caches.
                 if let Kind::Instance { fields, .. } = &mut *obj.borrow_mut() {
                     fields.retain(|(name, _)| *name != STATE_CACHE_MARK);
+                }
+                if self.state.trace.is_some() {
+                    let state = self.to_string(obj).unwrap_or_default();
+                    eprintln!("[trace]   (building the caches of block state {state} failed)");
                 }
                 return Err(thrown);
             }

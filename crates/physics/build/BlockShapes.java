@@ -121,7 +121,13 @@ public class BlockShapes {
         return out.append("]}").toString();
     }
 
+    /** The state being described, named when one of its shapes is missing. */
+    static BlockState current;
+
     static int id(VoxelShape shape) throws ReflectiveOperationException {
+        if (shape == null) {
+            throw new IllegalStateException("a shape of " + current + " is null");
+        }
         String described = describe(shape);
         Integer known = shapeIds.get(described);
         if (known != null) {
@@ -267,6 +273,7 @@ public class BlockShapes {
         StringBuilder states = new StringBuilder();
         for (int stateId = 0; stateId < Block.BLOCK_STATE_REGISTRY.size(); stateId++) {
             BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
+            current = state;
             Block block = state.getBlock();
             ShapeAt collisionAt = pos -> state.getCollisionShape(level, pos, empty);
             ShapeAt outlineAt = pos -> state.getShape(level, pos, empty);

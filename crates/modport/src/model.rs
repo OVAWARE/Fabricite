@@ -491,6 +491,8 @@ pub fn read_library(source: &str, bytes: Vec<u8>) -> Result<ModJar, String> {
     };
     // The vanilla server jar contributes only the packages converted like a library.
     let server = id == "server";
+    // The classes Calcite answers itself, read only for their constants (`constants::fold`).
+    let mut natives = Vec::new();
     for entry in archive.entries() {
         // The game's version, which `SharedConstants.tryDetectVersion` reads.
         if server && entry.name == "version.json" {
@@ -509,6 +511,11 @@ pub fn read_library(source: &str, bytes: Vec<u8>) -> Result<ModJar, String> {
         if server {
             let class = entry.name.trim_end_matches(".class");
             if !crate::vanilla_converted(class) {
+                if class.starts_with("net/minecraft/")
+                    && let Ok(parsed) = classfile::parse(&archive.read(entry)?)
+                {
+                    natives.push(parsed);
+                }
                 continue;
             }
         }
@@ -524,6 +531,10 @@ pub fn read_library(source: &str, bytes: Vec<u8>) -> Result<ModJar, String> {
             Ok(class) => jar.classes.push(class),
             Err(error) => jar.problems.push(format!("{}: {error}", entry.name)),
         }
+    }
+    if server {
+        let constants = crate::constants::fold(&natives, &jar.classes);
+        jar.resources.push((crate::constants::RESOURCE.to_owned(), constants.into_bytes()));
     }
     Ok(jar)
 }

@@ -596,6 +596,34 @@ fn log_formatted(rt: &mut Rt<'_>, logger: &str, level: LogLevel, args: &[Value])
 
 // ---- statics and fields ----
 
+/// Where the converter leaves the constants it evaluated (`calcite_modport::constants`).
+const NATIVE_CONSTANTS: &str = "calcite/native-constants.txt";
+
+/// A static final of a vanilla class the bridge answers whose value is plain data (a vector, an identifier, a
+/// resource key), as the converter evaluated its static initializer.
+fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str) -> Option<Mc> {
+    if rt.state.native_constants.is_none() {
+        let mut constants = std::collections::HashMap::new();
+        for text in rt.state.mods.iter().filter_map(|def| def.resource(NATIVE_CONSTANTS)).filter_map(|bytes| std::str::from_utf8(bytes).ok()) {
+            for line in text.lines() {
+                let parts: Vec<&'static str> = line.split('\t').collect();
+                let constant = match parts.as_slice() {
+                    [_, _, "V", x, y, z] => match (x.parse(), y.parse(), z.parse()) {
+                        (Ok(x), Ok(y), Ok(z)) => Mc::Vec3([x, y, z]),
+                        _ => continue,
+                    },
+                    [_, _, "I", id] => Mc::Identifier((*id).to_owned()),
+                    [_, _, "K", id] => Mc::ResourceKey((*id).to_owned()),
+                    _ => continue,
+                };
+                constants.insert((parts[0], parts[1]), constant);
+            }
+        }
+        rt.state.native_constants = Some(constants);
+    }
+    rt.state.native_constants.as_ref().and_then(|constants| constants.get(&(class, field)).cloned())
+}
+
 pub fn get_static(rt: &mut Rt<'_>, class: &'static str, field: &'static str, descriptor: &str) -> JResult<Value> {
     if is_client_class(class) {
         return Err(client_class_error(rt, class));
@@ -615,6 +643,9 @@ pub fn get_static(rt: &mut Rt<'_>, class: &'static str, field: &'static str, des
     }
     if let Some(found) = static_value(class, field) {
         return Ok(found);
+    }
+    if let Some(found) = native_constant(rt, class, field) {
+        return Ok(value(found));
     }
     if let Some(found) = crate::text::get_static(class, field).or_else(|| crate::bignum::get_static(class, field)).or_else(|| crate::time::get_static(class, field)).or_else(|| crate::executor::get_static(class, field)) {
         return Ok(found);
@@ -2849,6 +2880,15 @@ fn give_stack(rt: &mut Rt<'_>, player: u128, stack: &Value) -> JResult<Value> {
     Ok(boolean(rt.host.give(player, &item, count)))
 }
 
+/// The bounds a numeric argument type was made with.
+fn argument_bound(rt: &Rt<'_>, args: &[Value], maximum: bool) -> JResult<Value> {
+    match this(rt, args)? {
+        Mc::ArgumentType(ArgKind::Int { min, max }) => Ok(Value::I(if maximum { max } else { min })),
+        Mc::ArgumentType(ArgKind::Double { min, max }) => Ok(Value::D(if maximum { max } else { min })),
+        _ => Err(rt.unsupported("the bounds of this argument type")),
+    }
+}
+
 fn argument_method(owner: &str, name: &str) -> Option<Native> {
     let simple = owner.rsplit('/').next().unwrap_or(owner);
     let native: Native = match (simple, name) {
@@ -2859,6 +2899,8 @@ fn argument_method(owner: &str, name: &str) -> Option<Native> {
             min: args.first().map_or(i32::MIN, Value::i),
             max: args.get(1).map_or(i32::MAX, Value::i),
         }))),
+        ("IntegerArgumentType" | "DoubleArgumentType", "getMinimum") => |rt, _, args| argument_bound(rt, args, false),
+        ("IntegerArgumentType" | "DoubleArgumentType", "getMaximum") => |rt, _, args| argument_bound(rt, args, true),
         ("LongArgumentType", "longArg") => |_, _, _| Ok(value(Mc::ArgumentType(ArgKind::Long))),
         ("DoubleArgumentType", "doubleArg") => |_, _, args| Ok(value(Mc::ArgumentType(ArgKind::Double {
             min: args.first().map_or(f64::MIN, Value::d),

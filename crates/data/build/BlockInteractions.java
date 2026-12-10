@@ -130,6 +130,16 @@ public class BlockInteractions {
         throw new IllegalStateException(type + " has no " + name);
     }
 
+    /** The item picking the block gives. A mod's override may need more of the world than the stand-in level has:
+     *  then the block's own item, which is what the default gives. */
+    static Item cloneItem(BlockState state, LevelReader level) {
+        try {
+            return state.getCloneItemStack(level, BlockPos.ZERO, false).getItem();
+        } catch (RuntimeException needsWorld) {
+            return state.getBlock().asItem();
+        }
+    }
+
     static LevelReader cloneLevel() {
         RegistryAccess registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
         return (LevelReader) Proxy.newProxyInstance(
@@ -139,8 +149,10 @@ public class BlockInteractions {
                 if (method.getName().equals("registryAccess")) {
                     return registries;
                 }
-                if (method.getName().equals("getBlockEntity") && arguments.length == 1) {
-                    return null;
+                // No block entity anywhere: the one-argument form answers null, the typed form (which mods call,
+                // and which a proxy receives too, default method though it is) an empty Optional.
+                if (method.getName().equals("getBlockEntity")) {
+                    return arguments.length == 1 ? null : java.util.Optional.empty();
                 }
                 throw new UnsupportedOperationException(method.getName());
             });
@@ -346,7 +358,7 @@ public class BlockInteractions {
                 blocks.append(",\"").append(declaringClass(block.getClass(), (String) hook[0], (Class<?>[]) hook[1])).append('"');
             }
             blocks.append(",\"").append(declaringClass(block.getClass(), "onProjectileHit", PROJECTILE_HIT)).append('"');
-            blocks.append(',').append(BuiltInRegistries.ITEM.getId(state.getCloneItemStack(cloneLevel, BlockPos.ZERO, false).getItem()));
+            blocks.append(',').append(BuiltInRegistries.ITEM.getId(cloneItem(state, cloneLevel)));
             blocks.append(']');
         }
         StringBuilder states = new StringBuilder();

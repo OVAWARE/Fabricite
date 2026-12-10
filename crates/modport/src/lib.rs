@@ -4,6 +4,7 @@ pub mod analyze;
 pub mod bytecode;
 pub mod classfile;
 pub mod codegen;
+pub mod constants;
 pub mod emit;
 pub mod mixins;
 pub mod model;
