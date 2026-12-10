@@ -1,0 +1,549 @@
+//! Java mods converted to Rust by calcite-modport, running inside the game.
+//!
+//! The mods compiled into this binary (the `calcite-mods` crate) start with the server, hear game events through
+//! [`Game::fire_mods`], own the commands they registered, and have their mixins aimed at vanilla methods run at the
+//! sites Calcite marks with [`Game::mixin_site`]. Everything they ask of the server goes through [`GameHost`].
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use calcite_data::BlockState;
+use calcite_modkit::events::{self, GameEvent};
+use calcite_modkit::host::{Host, LogLevel, Sender, Text as ModText};
+use calcite_modkit::mixin::{self, Outcome, Point};
+use calcite_modkit::{ModState, Value};
+use calcite_nbt::Tag;
+
+use super::commands::{CommandSource, Origin};
+use super::play::PlayListener;
+use super::text::Text;
+use super::undelivered::SystemChat;
+use super::{Game, Listener};
+use crate::log;
+use crate::messages::ConnectionId;
+
+pub struct ConvertedMods {
+    state: Option<Box<ModState>>,
+}
+
+impl ConvertedMods {
+    pub fn load() -> ConvertedMods {
+        let defs = calcite_mods::all();
+        ConvertedMods { state: (!defs.is_empty()).then(|| Box::new(ModState::new(defs))) }
+    }
+
+    pub fn present(&self) -> bool {
+        self.state.is_some()
+    }
+
+    fn listens(&self, key: &str) -> bool {
+        self.state.as_ref().is_some_and(|state| state.listeners.contains_key(key))
+    }
+}
+
+fn mod_text_tag(text: &ModText, failure: bool) -> Tag {
+    if failure {
+        // Command failures are red unless the mod chose a colour.
+        let mut styled = text.clone();
+        styled.style.color = styled.style.color.or_else(|| Some("red".to_owned()));
+        return component_tag(&styled);
+    }
+    component_tag(text)
+}
+
+/// A mod's component as the text NBT the client reads.
+fn component_tag(text: &ModText) -> Tag {
+    use calcite_modkit::host::Content;
+    let mut out = match &text.content {
+        Content::Literal(literal) => Text::literal(literal),
+        Content::Translatable { key, args, fallback } => {
+            let text = Text::translatable(key, args.iter().map(component_tag).collect());
+            match fallback {
+                Some(fallback) => text.fallback(fallback),
+                None => text,
+            }
+        }
+        Content::Keybind(key) => Text::keybind(key),
+    };
+    let style = &text.style;
+    if let Some(color) = &style.color {
+        out = out.color(color);
+    }
+    for (flag, name) in [(style.bold, "bold"), (style.italic, "italic"), (style.underlined, "underlined"), (style.strikethrough, "strikethrough"), (style.obfuscated, "obfuscated")] {
+        if let Some(flag) = flag {
+            out = out.flag(name, flag);
+        }
+    }
+    if let Some(click) = &style.click {
+        out = out.click(&click.action, click.field(), &click.value);
+    }
+    if let Some(hover) = &style.hover {
+        out = out.hover_text(component_tag(hover));
+    }
+    if let Some(insertion) = &style.insertion {
+        out = out.insertion(insertion);
+    }
+    if let Some(font) = &style.font {
+        out = out.font(font);
+    }
+    for sibling in &text.siblings {
+        out = out.append(component_tag(sibling));
+    }
+    out.into_tag()
+}
+
+/// The server as converted mods see it, for the length of one call into them.
+pub struct GameHost<'a> {
+    game: &'a mut Game,
+}
+
+impl GameHost<'_> {
+    fn connection(&self, player: u128) -> Option<ConnectionId> {
+        self.game.in_game().find(|(_, listener)| listener.uuid() == player).map(|(id, _)| id)
+    }
+
+    fn player(&self, player: u128) -> Option<&PlayListener> {
+        self.game.in_game().find(|(_, listener)| listener.uuid() == player).map(|(_, listener)| listener)
+    }
+
+    fn level_index(&self, dimension: &str) -> usize {
+        self.game.shared.world.levels.iter().position(|level| level.name == dimension).unwrap_or(0)
+    }
+
+    fn quiet_command(&mut self, command: &str) {
+        let mut source = CommandSource::console(&self.game.shared.world);
+        source.silent = true;
+        self.game.perform_command(Rc::new(source), command);
+    }
+}
+
+impl Host for GameHost<'_> {
+    fn log(&mut self, level: LogLevel, logger: &str, message: &str) {
+        let line = if logger == "STDOUT" { message.to_owned() } else { format!("[{logger}] {message}") };
+        match level {
+            LogLevel::Error => log::error(&line),
+            LogLevel::Warn => log::warn(&line),
+            LogLevel::Info => log::info(&line),
+            LogLevel::Debug => {}
+        }
+    }
+
+    fn players(&mut self) -> Vec<u128> {
+        self.game.in_game().map(|(_, listener)| listener.uuid()).collect()
+    }
+
+    fn player_name(&mut self, player: u128) -> Option<String> {
+        self.player(player).map(|listener| listener.profile.name.clone())
+    }
+
+    fn player_by_name(&mut self, name: &str) -> Option<u128> {
+        self.game.in_game().find(|(_, listener)| listener.profile.name.eq_ignore_ascii_case(name)).map(|(_, listener)| listener.uuid())
+    }
+
+    fn player_position(&mut self, player: u128) -> Option<([f64; 3], String)> {
+        let listener = self.player(player)?;
+        Some((listener.position(), self.game.shared.world.levels[listener.level_index()].name.clone()))
+    }
+
+    fn player_food(&mut self, player: u128) -> Option<(i32, f32, f32)> {
+        self.player(player).map(PlayListener::food_for_mods)
+    }
+
+    fn player_game_mode(&mut self, player: u128) -> Option<String> {
+        let mode = self.player(player)?.game_mode;
+        Some(["survival", "creative", "adventure", "spectator"].get(usize::from(mode)).copied().unwrap_or("survival").to_owned())
+    }
+
+    fn player_rotation(&mut self, player: u128) -> Option<[f32; 3]> {
+        let listener = self.player(player)?;
+        let [yaw, pitch] = listener.rotation();
+        Some([yaw, pitch, listener.head_yaw()])
+    }
+
+    fn player_abilities(&mut self, player: u128) -> Option<calcite_modkit::host::Abilities> {
+        self.player(player).map(PlayListener::abilities_for_mods)
+    }
+
+    fn set_player_abilities(&mut self, player: u128, abilities: calcite_modkit::host::Abilities) {
+        if let Some(id) = self.connection(player) {
+            self.game.set_player_abilities(id, abilities);
+        }
+    }
+
+    fn player_max_health(&mut self, player: u128) -> Option<f32> {
+        self.player(player).map(PlayListener::maximum_health)
+    }
+
+    fn player_health(&mut self, player: u128) -> Option<f32> {
+        self.player(player).map(PlayListener::current_health)
+    }
+
+    fn set_player_health(&mut self, player: u128, health: f32) {
+        if let Some(id) = self.connection(player) {
+            self.game.with_player_for_mods(id, |listener| listener.set_health_from_mods(health));
+        }
+    }
+
+    fn set_player_food(&mut self, player: u128, level: Option<i32>, saturation: Option<f32>, exhaustion: Option<f32>) {
+        if let Some(id) = self.connection(player) {
+            self.game.with_player_for_mods(id, |listener| listener.set_food_from_mods(level, saturation, exhaustion));
+        }
+    }
+
+    fn send_player_info(&mut self, player: u128, packet: &calcite_modkit::host::PlayerInfoPacket) {
+        use calcite_modkit::host::PlayerInfoPacket;
+        let Some(id) = self.connection(player) else {
+            return;
+        };
+        let bytes = match packet {
+            PlayerInfoPacket::Add(players) => {
+                let listeners: Vec<&PlayListener> = players.iter().filter_map(|player| self.player(*player)).collect();
+                let entries: Vec<_> = listeners.iter().map(|listener| listener.entry()).collect();
+                match calcite_protocol::play::player_info_add(&entries) {
+                    Ok(bytes) => bytes,
+                    Err(_) => return,
+                }
+            }
+            PlayerInfoPacket::Remove(players) => calcite_protocol::play::player_info_remove(players),
+        };
+        if let Some(peer) = self.game.peers.get(&id) {
+            super::send(&peer.commands, bytes);
+        }
+    }
+
+    fn send_boss_packet(&mut self, player: u128, packet: &calcite_modkit::host::BossPacket) {
+        use calcite_modkit::host::BossPacket;
+        use calcite_protocol::play;
+        let Some(id) = self.connection(player) else {
+            return;
+        };
+        let bytes = match packet {
+            BossPacket::Add(bar) => {
+                let name = component_tag(&bar.name);
+                let look = play::BossBarLook { name: &name, progress: bar.progress, color: i32::from(bar.color), overlay: i32::from(bar.overlay), properties: bar.properties };
+                play::add_boss_bar(bar.id, &look)
+            }
+            BossPacket::Remove(bar) => play::remove_boss_bar(*bar),
+            BossPacket::Progress(bar, progress) => play::boss_bar_progress(*bar, *progress),
+            BossPacket::Name(bar, name) => play::boss_bar_name(*bar, &component_tag(name)),
+            BossPacket::Style(bar, color, overlay) => play::boss_bar_style(*bar, i32::from(*color), i32::from(*overlay)),
+            BossPacket::Properties(bar, properties) => play::boss_bar_properties(*bar, *properties),
+        };
+        if let Some(peer) = self.game.peers.get(&id) {
+            super::send(&peer.commands, bytes);
+        }
+    }
+
+    fn tell(&mut self, player: u128, text: &ModText, overlay: bool) {
+        if let Some(id) = self.connection(player) {
+            self.game.send_system_chat(id, &SystemChat::new(&mod_text_tag(text, false), overlay));
+        }
+    }
+
+    fn broadcast(&mut self, text: &ModText) {
+        self.game.broadcast_system_message(&mod_text_tag(text, false));
+    }
+
+    fn reply(&mut self, sender: &Sender, text: &ModText, failure: bool) {
+        match sender {
+            Sender::Console => {
+                if failure {
+                    log::warn(&text.plain());
+                } else {
+                    log::info(&text.plain());
+                }
+            }
+            Sender::Player(player) => {
+                if let Some(id) = self.connection(*player) {
+                    self.game.send_system_chat(id, &SystemChat::new(&mod_text_tag(text, failure), false));
+                }
+            }
+        }
+    }
+
+    fn give(&mut self, player: u128, item: &str, count: i32) -> bool {
+        let Some(name) = self.player_name(player) else {
+            return false;
+        };
+        self.quiet_command(&format!("give {name} {item} {count}"));
+        true
+    }
+
+    fn count_item(&mut self, player: u128, item: &str) -> i32 {
+        self.player(player).map_or(0, |listener| listener.count_of(item))
+    }
+
+    fn block(&mut self, dimension: &str, position: [i32; 3]) -> String {
+        let level = self.level_index(dimension);
+        let state: BlockState = self.game.shared.world.block_state(level, position);
+        state.block().name().to_owned()
+    }
+
+    fn set_block(&mut self, dimension: &str, [x, y, z]: [i32; 3], block: &str) -> bool {
+        self.quiet_command(&format!("execute in {dimension} run setblock {x} {y} {z} {block}"));
+        true
+    }
+
+    fn run_command(&mut self, sender: &Sender, command: &str) -> i32 {
+        let source = match sender {
+            Sender::Console => Some(Rc::new(CommandSource::console(&self.game.shared.world))),
+            Sender::Player(player) => self.connection(*player).and_then(|id| self.game.player_source(id)),
+        };
+        if let Some(source) = source {
+            self.game.perform_command(source, command);
+        }
+        1
+    }
+
+    fn tick_count(&mut self) -> i64 {
+        self.game.tick_count as i64
+    }
+
+    fn day_time(&mut self, dimension: &str) -> i64 {
+        match self.default_clock(dimension) {
+            Some(clock) => self.clock_ticks(&clock),
+            None => 0,
+        }
+    }
+
+    fn default_clock(&mut self, dimension: &str) -> Option<String> {
+        let level = self.level_index(dimension);
+        self.game.shared.world.levels.get(level)?.dimension_type.default_clock.map(str::to_owned)
+    }
+
+    fn clock_ticks(&mut self, clock: &str) -> i64 {
+        let clocks = &self.game.shared.world.clocks;
+        clocks.id_of(clock).map_or(0, |id| clocks.state(id).total_ticks)
+    }
+
+    fn set_clock_ticks(&mut self, clock: &str, ticks: i64) {
+        if let Some(id) = self.game.shared.world.clocks.id_of(clock) {
+            self.game.modify_clock(id, |state| {
+                state.total_ticks = ticks.max(0);
+                state.partial_tick = 0.0;
+            });
+        }
+    }
+
+    fn move_clock_to_marker(&mut self, clock: &str, marker: &str) -> u8 {
+        let Some(id) = self.game.shared.world.clocks.id_of(clock) else {
+            return 0;
+        };
+        match self.game.move_to_time_marker(id, marker) {
+            super::clocks::MoveResult::NoTimeMarkerFound => 0,
+            super::clocks::MoveResult::NotMoved => 1,
+            super::clocks::MoveResult::Moved => 2,
+        }
+    }
+
+    fn set_clock_paused(&mut self, clock: &str, paused: bool) {
+        if let Some(id) = self.game.shared.world.clocks.id_of(clock) {
+            self.game.modify_clock(id, |state| state.paused = paused);
+        }
+    }
+
+    fn set_clock_rate(&mut self, clock: &str, rate: f32) {
+        if let Some(id) = self.game.shared.world.clocks.id_of(clock) {
+            self.game.modify_clock(id, |state| state.rate = rate);
+        }
+    }
+
+    fn is_bright_outside(&mut self, dimension: &str) -> bool {
+        let level = self.level_index(dimension);
+        self.game.shared.world.levels.get(level).is_some_and(|level| level.is_bright_outside())
+    }
+
+    fn server_info(&mut self) -> calcite_modkit::host::ServerInfo {
+        let properties = &self.game.shared.properties;
+        let names = ["survival", "creative", "adventure", "spectator"];
+        let difficulties = ["peaceful", "easy", "normal", "hard"];
+        calcite_modkit::host::ServerInfo {
+            motd: properties.motd.clone(),
+            port: properties.server_port,
+            max_players: properties.max_players,
+            level_name: properties.level_name.clone(),
+            hardcore: properties.hardcore,
+            online_mode: properties.online_mode,
+            enforce_whitelist: properties.enforce_whitelist,
+            white_list: properties.white_list,
+            game_mode: names.get(usize::from(properties.game_mode)).copied().unwrap_or("survival").to_owned(),
+            difficulty: difficulties.get(usize::from(properties.difficulty)).copied().unwrap_or("easy").to_owned(),
+            view_distance: properties.view_distance,
+            simulation_distance: properties.simulation_distance,
+            spawn_protection: properties.spawn_protection,
+            allow_flight: properties.allow_flight,
+            ..calcite_modkit::host::ServerInfo::default()
+        }
+    }
+
+    fn permission_level(&mut self, sender: &Sender) -> i32 {
+        match sender {
+            Sender::Console => 4,
+            Sender::Player(player) => i32::from(self.game.shared.players.op_level(*player)),
+        }
+    }
+}
+
+fn report(errors: &[String]) {
+    for error in errors {
+        log::error(error);
+    }
+}
+
+impl Game {
+    /// Runs `body` with the mods' state and a host over this game, catching panics so a broken mod cannot take the
+    /// server down.
+    fn with_mods<R>(&mut self, body: impl FnOnce(&mut ModState, &mut GameHost<'_>) -> R) -> Option<R> {
+        let mut state = self.converted_mods.state.take()?;
+        let result = {
+            let mut host = GameHost { game: self };
+            catch_unwind(AssertUnwindSafe(|| body(&mut state, &mut host)))
+        };
+        self.converted_mods.state = Some(state);
+        match result {
+            Ok(result) => Some(result),
+            Err(_) => {
+                log::error("A converted mod panicked; the server carries on without that call");
+                None
+            }
+        }
+    }
+
+    /// Starts the converted mods: their initializers, setup listeners and commands, then `SERVER_STARTING`.
+    pub(super) fn start_converted_mods(&mut self) {
+        if !self.converted_mods.present() {
+            return;
+        }
+        let errors = self.with_mods(|state, host| {
+            let ids: Vec<&str> = state.mods.iter().map(|def| def.id).filter(|id| !id.starts_with("library:")).collect();
+            log::info(&format!("Loading {} converted mod(s): {}", ids.len(), ids.join(", ")));
+            events::start(state, host)
+        });
+        report(&errors.unwrap_or_default());
+        self.fire_mods(&GameEvent::ServerStarting);
+    }
+
+    /// Fires a game event at the converted mods and says whether a listener cancelled it.
+    pub(super) fn fire_mods(&mut self, event: &GameEvent) -> bool {
+        if !self.converted_mods.present() {
+            return false;
+        }
+        let fired = self.with_mods(|state, host| events::fire(state, host, event));
+        match fired {
+            Some(fired) => {
+                report(&fired.errors);
+                fired.cancelled
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn mods_listen_to_breaking(&self) -> bool {
+        self.converted_mods.listens("fabric:PlayerBlockBreakEvents.BEFORE") || self.converted_mods.listens("neoforge:break")
+    }
+
+    /// Runs a command a converted mod registered. Returns false when no mod owns its first word.
+    pub(super) fn run_mod_command(&mut self, source: &CommandSource, command: &str) -> bool {
+        let Some(state) = &self.converted_mods.state else {
+            return false;
+        };
+        let first = command.trim_start_matches('/').split(' ').next().unwrap_or_default();
+        if !state.commands.iter().any(|(_, node)| node.name == first) {
+            return false;
+        }
+        let sender = match source.origin {
+            Origin::Player(id) => match &self.peers.get(&id).map(|peer| &peer.listener) {
+                Some(Listener::Play(player)) => Sender::Player(player.uuid()),
+                _ => Sender::Console,
+            },
+            _ => Sender::Console,
+        };
+        self.with_mods(|state, host| events::run_command(state, host, &sender, command)).flatten().is_some()
+    }
+
+    /// A mixin site: runs the injectors converted mods aim at a vanilla method, at one point of it.
+    pub(super) fn mixin_site(&mut self, target: (&str, &str, &str), point: Point, this: &Value, args: &mut [Value], returned: Option<&Value>) -> Outcome {
+        let wanted = self.converted_mods.state.as_ref().is_some_and(|state| mixin::wanted(state, target.0, target.1, target.2));
+        if !wanted {
+            return Outcome::default();
+        }
+        let outcome = self.with_mods(|state, host| mixin::site(state, host, target, point, this, args, returned)).unwrap_or_default();
+        mixin::report(&outcome, log::error);
+        outcome
+    }
+
+    pub(super) fn mixins_present(&self) -> bool {
+        self.converted_mods.state.as_ref().is_some_and(|state| state.mods.iter().any(|def| !def.mixins.is_empty()))
+    }
+
+    /// The handle a mixin sees as `this` for a player.
+    pub(super) fn player_value(&self, id: ConnectionId) -> Value {
+        self.player(id).map_or_else(Value::null, |player| calcite_modkit::mc::value(calcite_modkit::mc::Mc::Player(player.uuid())))
+    }
+
+    /// Fires `BreakAfter` for the blocks players broke since the last call.
+    pub(super) fn fire_broken_blocks(&mut self) {
+        if self.shared.broken_by_players.is_empty() {
+            return;
+        }
+        let broken = std::mem::take(&mut self.shared.broken_by_players);
+        if !self.converted_mods.present() {
+            return;
+        }
+        for (player, level, position, state) in broken {
+            let dimension = self.shared.world.levels[level].name.clone();
+            let block = state.block().name().to_owned();
+            self.fire_mods(&GameEvent::BreakAfter { player, dimension, position, block });
+        }
+    }
+}
+
+impl Game {
+    /// Asks converted mods (their `BEFORE` break listeners and mixins on `ServerPlayerGameMode.destroyBlock`) whether a
+    /// player may break a block; when refused, the client gets the block back.
+    pub(super) fn refused_by_mods(&mut self, id: ConnectionId, request: &calcite_protocol::play::ActionRequest) -> bool {
+        let wants_site = self.mixins_present();
+        if !self.mods_listen_to_breaking() && !wants_site {
+            return false;
+        }
+        let Some((player, level)) = self.player(id).map(|player| (player.uuid(), player.level_index())) else {
+            return false;
+        };
+        let position = calcite_protocol::play::unpack_block_position(request.position);
+        let state = self.shared.world.block_state(level, position);
+        if state == BlockState::AIR {
+            return false;
+        }
+        let dimension = self.shared.world.levels[level].name.clone();
+        let this = self.player_value(id);
+        let pos = calcite_modkit::mc::value(calcite_modkit::mc::Mc::BlockPos(position));
+        let site = self.mixin_site(("net/minecraft/server/level/ServerPlayerGameMode", "destroyBlock", "(Lnet/minecraft/core/BlockPos;)Z"), Point::Head, &this, &mut [pos], None);
+        let refused = site.cancelled || self.fire_mods(&GameEvent::BreakBefore { player, dimension, position, block: state.block().name().to_owned() });
+        if refused && let Some(super::Peer { listener: Listener::Play(listener), commands, .. }) = self.peers.get_mut(&id) {
+            listener.refuse_destroy(commands, &self.shared, position, request.sequence);
+        }
+        refused
+    }
+}
+
+impl Game {
+    /// Applies abilities a converted mod set and sends them to the player's client.
+    /// Runs a change a converted mod makes to an online player.
+    pub(super) fn with_player_for_mods(&mut self, id: ConnectionId, change: impl FnOnce(&mut PlayListener)) {
+        if let Some(peer) = self.peers.get_mut(&id)
+            && let super::Listener::Play(player) = &mut peer.listener
+        {
+            change(player);
+        }
+    }
+
+    pub(super) fn set_player_abilities(&mut self, id: ConnectionId, abilities: calcite_modkit::host::Abilities) {
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return;
+        };
+        let commands = peer.commands.clone();
+        if let super::Listener::Play(player) = &mut peer.listener {
+            player.set_abilities_from_mods(abilities, &commands);
+        }
+    }
+}

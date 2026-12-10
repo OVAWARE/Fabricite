@@ -91,6 +91,8 @@ pub struct Shared {
     difficulty: u8,
     pub crossbow_charging: CrossbowCharging,
     pub executing: bool,
+    /// Blocks players broke this tick, for converted mods' after-break listeners.
+    pub broken_by_players: Vec<(u128, usize, [i32; 3], calcite_data::BlockState)>,
 }
 
 #[derive(Default)]
@@ -129,6 +131,7 @@ impl Shared {
             difficulty,
             crossbow_charging: CrossbowCharging::default(),
             executing: false,
+            broken_by_players: Vec::new(),
         };
         shared.set_difficulty(difficulty);
         for level in &mut shared.world.levels {

@@ -31,6 +31,8 @@ calcite-worldgen.workspace = true
 calcite-structures.workspace = true
 calcite-lighting.workspace = true
 calcite-physics.workspace = true
+calcite-modkit.workspace = true
+calcite-mods.workspace = true
 tokio.workspace = true
 serde.workspace = true
 toml.workspace = true
@@ -63,7 +65,7 @@ fancy-regex.workspace = true
 gui = ["dep:eframe", "dep:winit"]
 
 [target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+rustix = { workspace = true, features = ["net"] }
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

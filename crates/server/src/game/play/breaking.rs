@@ -125,6 +125,9 @@ impl PlayListener {
         let block_entity = level.block_entity(pos).map(BlockEntity::loot);
         let replacement = level.block(pos).fluid_block();
         let changed = level.set_block(pos, replacement, UPDATE_ALL);
+        if changed {
+            shared.broken_by_players.push((self.uuid(), self.level, pos, state));
+        }
         if changed && state.block().destroy_rule() == DestroyRule::MovingPiston {
             level.remove_extended_base(adjusted, pos);
         }

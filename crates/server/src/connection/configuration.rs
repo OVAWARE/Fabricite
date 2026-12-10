@@ -11,6 +11,7 @@ impl Connection<'_> {
             Err(error) => return self.fail(&error.java_message()),
         };
         match packet {
+            Serverbound::KeepAlive(challenge) if challenge & super::PARKED_KEEP_ALIVE == super::PARKED_KEEP_ALIVE => Flow::Continue,
             Serverbound::CookieResponse => self.disconnect(&unexpected_query()),
             Serverbound::Brand(_)
             | Serverbound::CustomPayload

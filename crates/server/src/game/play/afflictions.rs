@@ -278,7 +278,7 @@ impl PlayListener {
         }
     }
 
-    pub(super) fn max_health(&self) -> f32 {
+    pub(in crate::game) fn max_health(&self) -> f32 {
         self.attributes.value(calcite_data::attribute_ids::MAX_HEALTH) as f32
     }
 

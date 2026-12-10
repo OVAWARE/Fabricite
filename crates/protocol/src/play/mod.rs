@@ -466,6 +466,11 @@ pub fn transfer(host: &str, port: i32) -> Result<Vec<u8>, EncodeError> {
     Ok(PacketWriter::new(clientbound::TRANSFER).utf(host, MAX_STRING)?.varint(port).finish())
 }
 
+/// `ClientboundStartConfigurationPacket`: sends the client back to the configuration phase.
+pub fn start_configuration() -> Vec<u8> {
+    PacketWriter::new(clientbound::START_CONFIGURATION).finish()
+}
+
 pub fn player_loaded() -> Vec<u8> {
     PacketWriter::new(serverbound::PLAYER_LOADED).finish()
 }

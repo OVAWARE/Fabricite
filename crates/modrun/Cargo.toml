@@ -1,0 +1,13 @@
+[package]
+name = "calcite-modrun"
+description = "Runs converted mods against a simulated server from a script, to test conversions without starting Calcite"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+calcite-modkit.workspace = true
+calcite-mods.workspace = true
+
+[lints]
+workspace = true

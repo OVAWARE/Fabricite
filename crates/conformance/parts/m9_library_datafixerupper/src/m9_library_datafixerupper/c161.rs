@@ -1,0 +1,91 @@
+#![allow(unused, non_snake_case, unreachable_code, unused_assignments, unused_mut, clippy::all)]
+use calcite_modkit::class::*;
+use calcite_modkit::rt::{Call, Rt, Thrown};
+use calcite_modkit::value::*;
+
+pub fn m1(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut s0a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s0a = rt.make_lambda("java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;", Target::Outside { call: Call::Interface, owner: "com/mojang/datafixers/util/Function3", name: "lambda$curry$1", descriptor: "(Ljava/lang/Object;)Ljava/util/function/BiFunction;" }, vec![Value::R(s0a.clone())]);
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub fn m5(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut l1a: Ref = None;
+let mut s0a: Ref = None;
+let mut s1a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+    l1a = args.get(1).map_or(None, |value| value.r());
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s1a = l1a.clone();
+s0a = rt.make_lambda("java/util/function/BiFunction", "apply", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", Target::Outside { call: Call::Interface, owner: "com/mojang/datafixers/util/Function3", name: "lambda$curry$0", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" }, vec![Value::R(s0a.clone()), Value::R(s1a.clone())]);
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub fn m6(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut l1a: Ref = None;
+let mut l2a: Ref = None;
+let mut l3a: Ref = None;
+let mut s0a: Ref = None;
+let mut s1a: Ref = None;
+let mut s2a: Ref = None;
+let mut s3a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+    l1a = args.get(1).map_or(None, |value| value.r());
+    l2a = args.get(2).map_or(None, |value| value.r());
+    l3a = args.get(3).map_or(None, |value| value.r());
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s1a = l1a.clone();
+s2a = l2a.clone();
+s3a = l3a.clone();
+s0a = rt.invoke(Call::Interface, "com/mojang/datafixers/util/Function3", "apply", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[Value::R(s0a.clone()), Value::R(s1a.clone()), Value::R(s2a.clone()), Value::R(s3a.clone())])?.r();
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub static CLASS: ClassInfo = ClassInfo {
+    name: "com/mojang/datafixers/util/Function3",
+    super_name: "java/lang/Object",
+    interfaces: &[],
+    is_interface: true,
+    methods: &[
+        MethodInfo { name: "apply", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x401, signature: Some("(TT1;TT2;TT3;)TR;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry", descriptor: "()Ljava/util/function/Function;", is_static: false, code: Some(m1 as MethodFn), subscribes: None, meta: Meta { access: 0x1, signature: Some("()Ljava/util/function/Function<TT1;Ljava/util/function/BiFunction<TT2;TT3;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry2", descriptor: "()Ljava/util/function/BiFunction;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Ljava/util/function/BiFunction<TT1;TT2;Ljava/util/function/Function<TT3;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry2$3", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/function/Function;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry2$2", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry$1", descriptor: "(Ljava/lang/Object;)Ljava/util/function/BiFunction;", is_static: false, code: Some(m5 as MethodFn), subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry$0", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: Some(m6 as MethodFn), subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+    ],
+    fields: &[],
+    annotations: &[],
+    meta: Meta { access: 0x601, signature: Some("<T1:Ljava/lang/Object;T2:Ljava/lang/Object;T3:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;"), annotations: &[] },
+    record: &[],
+};

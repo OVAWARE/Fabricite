@@ -7,6 +7,8 @@ use crate::messages::ConnectionId;
 const TIME_KEEPING_LEVEL: usize = 0;
 const EMPTY_TIME_LIMIT: i32 = 300;
 
+const PLAYER_TICK: (&str, &str, &str) = ("net/minecraft/server/level/ServerPlayer", "tick", "()V");
+
 impl Game {
     pub(super) fn tick_level(&mut self, level: usize, runs: bool, now: u64) {
         self.shared.world.levels[level].handling_tick = true;
@@ -130,6 +132,22 @@ impl Game {
     }
 
     pub(super) fn tick_player_entity(&mut self, id: ConnectionId) -> Vec<Broadcast> {
+        if self.mixins_present() {
+            let this = self.player_value(id);
+            let outcome = self.mixin_site(PLAYER_TICK, calcite_modkit::Point::Head, &this, &mut [], None);
+            if outcome.cancelled {
+                return Vec::new();
+            }
+        }
+        let broadcasts = self.tick_player_entity_inner(id);
+        if self.mixins_present() {
+            let this = self.player_value(id);
+            self.mixin_site(PLAYER_TICK, calcite_modkit::Point::Tail, &this, &mut [], None);
+        }
+        broadcasts
+    }
+
+    fn tick_player_entity_inner(&mut self, id: ConnectionId) -> Vec<Broadcast> {
         self.sync_vehicle_movement(id);
         self.tick_game_mode(id);
         let cover = self.player(id).and_then(|player| self.entities[player.level_index()].get(player.vehicle()?)).and_then(boat::passenger_cover);

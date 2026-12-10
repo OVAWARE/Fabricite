@@ -56,7 +56,17 @@ pub struct Fallback {
     pub packet: Vec<u8>,
 }
 
+/// What a connection needs to hand itself over in a kickless restart.
+pub struct HandOff {
+    /// `ClientboundStartConfigurationPacket`, which moves the client into the configuration phase.
+    pub packet: Vec<u8>,
+    pub profile: Profile,
+    pub information: calcite_protocol::configuration::ClientInformation,
+}
+
 pub enum Command {
+    /// Move the client to the configuration phase and park the connection for a restart.
+    HandOff(Box<HandOff>),
     Send(Vec<u8>),
     SendOr(Vec<u8>, Fallback),
     Skip(&'static str, Option<Vec<u8>>),
@@ -156,6 +166,18 @@ pub enum Event {
         reason: Component,
     },
     Console(String),
+    /// Restart without kicking anyone: from the console's `restart` or SIGUSR2.
+    Restart,
+    /// A connection carried over from before a kickless restart, back in the configuration phase.
+    Resumed {
+        id: ConnectionId,
+        address: SocketAddr,
+        commands: Outbox,
+        link: Arc<Link>,
+        profile: Profile,
+        information: calcite_protocol::configuration::ClientInformation,
+        at: Moment,
+    },
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     ConsoleSuggestions(String),
     Rcon(RconRequest),

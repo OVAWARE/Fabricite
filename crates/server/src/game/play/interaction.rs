@@ -242,6 +242,13 @@ impl PlayListener {
         self.signal(Signal::Nearby { position, range, packet });
     }
 
+    /// Puts back a block a converted mod would not let the player break, and acknowledges the action.
+    pub fn refuse_destroy(&mut self, commands: &Outbox, shared: &crate::game::Shared, pos: Pos, sequence: i32) {
+        let level = &shared.world.levels[self.level];
+        self.resend_block(commands, level, pos);
+        self.ack_action(sequence);
+    }
+
     pub(super) fn resend_block(&mut self, commands: &Outbox, level: &Level, pos: Pos) {
         self.send_in_order(commands, play::block_update(play::pack_position(pos), i32::from(level.block(pos).id())));
     }

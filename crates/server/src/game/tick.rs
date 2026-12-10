@@ -5,6 +5,7 @@ use crate::clock::Moment;
 use calcite_protocol::play;
 
 const TICKS_PER_SECOND: i32 = 20;
+const TICK_SERVER: (&str, &str, &str) = ("net/minecraft/server/MinecraftServer", "tickServer", "(Ljava/util/function/BooleanSupplier;)V");
 
 use super::{Game, LATENCY_BROADCAST_TICKS, Listener, TIME_SYNC_INTERVAL, send};
 use crate::gui::PlayerEntry;
@@ -20,6 +21,8 @@ impl Game {
             return;
         }
         self.tick_count += 1;
+        self.fire_mods(&calcite_modkit::GameEvent::TickStart);
+        self.mixin_site(TICK_SERVER, calcite_modkit::Point::Head, &calcite_modkit::Value::null(), &mut [calcite_modkit::Value::null()], None);
         self.shared.tick_rate.tick();
         let runs = self.shared.tick_rate.runs_normally();
         self.apply_poi_changes();
@@ -90,6 +93,9 @@ impl Game {
         }
         self.refresh_status();
         self.tick_autosave();
+        self.fire_broken_blocks();
+        self.mixin_site(TICK_SERVER, calcite_modkit::Point::Tail, &calcite_modkit::Value::null(), &mut [calcite_modkit::Value::null()], None);
+        self.fire_mods(&calcite_modkit::GameEvent::TickEnd);
         self.tick_times.record(self.tick_count, started.elapsed().as_nanos() as u64);
     }
 

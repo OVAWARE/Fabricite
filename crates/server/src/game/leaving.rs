@@ -111,6 +111,9 @@ impl Game {
     }
 
     fn leave(&mut self, id: ConnectionId, mut player: PlayListener, commands: &Outbox, removed_first: bool) {
+        let handle = calcite_modkit::mc::value(calcite_modkit::mc::Mc::Player(player.uuid()));
+        self.mixin_site(("net/minecraft/server/players/PlayerList", "remove", "(Lnet/minecraft/server/level/ServerPlayer;)V"), calcite_modkit::Point::Head, &calcite_modkit::Value::null(), &mut [handle], None);
+        self.fire_mods(&calcite_modkit::GameEvent::Leave(player.uuid()));
         self.joined.retain(|&other| other != id);
         self.filter_left(id);
         self.rebind_kill_credits(player.uuid());

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "com_typesafe_config",
+  "version": "1.4.1",
+  "name": "config",
+  "custom": {
+    "fabric-loom:generated": true
+  }
+}

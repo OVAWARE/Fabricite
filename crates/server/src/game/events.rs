@@ -7,6 +7,7 @@ use super::login::LoginListener;
 use super::play::{self, Handled, StoreFacts, packet_report};
 use super::{Game, Listener, Peer};
 use crate::game::commands::CommandSource;
+use crate::log;
 use crate::messages::Event;
 use crate::uncaught::suppressing;
 use calcite_loot::Escaped;
@@ -65,6 +66,7 @@ impl Game {
                 self.peers.insert(
                     id,
                     Peer {
+                        resumed: false,
                         address,
                         transferred,
                         commands,
@@ -123,6 +125,12 @@ impl Game {
                 }
             }
             Event::Play { id, packet } => {
+                if let Serverbound::Action(request) = &packet
+                    && matches!(request.action, calcite_protocol::play::ItemAction::StartDestroyBlock | calcite_protocol::play::ItemAction::StopDestroyBlock)
+                    && self.refused_by_mods(id, request)
+                {
+                    return;
+                }
                 self.sync_vehicle_movement(id);
                 let obstacles = self.disk_obstacles(id);
                 let colliders = match &packet {
@@ -190,6 +198,28 @@ impl Game {
             Event::ProfileNamed { request, found, expired } => self.profile_named(request, found, expired),
             Event::TextFiltered { ticket, texts } => self.text_filtered(ticket, texts),
             Event::Stop => self.stopping = true,
+            Event::Restart => {
+                log::info("Restarting without disconnecting players");
+                self.restarting = true;
+                self.stopping = true;
+            }
+            Event::Resumed { id, address, commands, link, profile, information, at } => {
+                let started = self.shared.millis(at);
+                log::info(&format!("{} is back after the restart", profile.name));
+                self.peers.insert(
+                    id,
+                    Peer {
+                        resumed: true,
+                        address,
+                        transferred: false,
+                        commands,
+                        link,
+                        rate: Default::default(),
+                        listener: Listener::Configuration(Box::new(ConfigurationListener::resumed(profile, started, information))),
+                        closing: None,
+                    },
+                );
+            }
         }
     }
 }

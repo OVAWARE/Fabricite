@@ -98,6 +98,30 @@ impl Abilities {
         }
     }
 
+    /// The abilities as converted mods see them.
+    pub fn for_mods(&self) -> calcite_modkit::host::Abilities {
+        calcite_modkit::host::Abilities {
+            invulnerable: self.invulnerable,
+            flying: self.flying,
+            may_fly: self.may_fly,
+            instabuild: self.instabuild,
+            may_build: self.may_build,
+            flying_speed: self.flying_speed,
+            walking_speed: self.walking_speed,
+        }
+    }
+
+    /// Abilities a converted mod set (`/fly` from an essentials mod, say).
+    pub fn set_from_mods(&mut self, abilities: calcite_modkit::host::Abilities) {
+        self.invulnerable = abilities.invulnerable;
+        self.flying = abilities.flying && abilities.may_fly;
+        self.may_fly = abilities.may_fly;
+        self.instabuild = abilities.instabuild;
+        self.may_build = abilities.may_build;
+        self.flying_speed = abilities.flying_speed;
+        self.walking_speed = abilities.walking_speed;
+    }
+
     pub fn request_flying(&mut self, flying: bool) {
         self.flying = flying && self.may_fly;
     }

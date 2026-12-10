@@ -1,0 +1,15 @@
+[package]
+name = "calcite-modport"
+description = "Converts Fabric, Quilt, Forge and NeoForge mod jars into Rust mods that run inside Calcite"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+calcite-modkit.workspace = true
+calcite-gamefiles.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

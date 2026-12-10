@@ -29,6 +29,7 @@ mod players;
 mod properties;
 mod registry_sync;
 mod remote;
+mod restart;
 mod server;
 mod server_thread;
 mod server_key;
@@ -64,6 +65,10 @@ use crate::log::MAIN_THREAD;
 const GAME_TEST_MAIN: &str = "gametest";
 
 fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some(restart::KEEPER) {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        return restart::keeper(&arguments);
+    }
     clock::read_speed();
     log_file::open(SystemTime::now());
     crash_details::install();

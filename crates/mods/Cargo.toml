@@ -1,0 +1,11 @@
+[package]
+name = "calcite-mods"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+calcite-modkit.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

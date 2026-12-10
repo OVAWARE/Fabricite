@@ -1,0 +1,178 @@
+overflow -2147483648
+div -3 rem -1 min/-1 -2147483648
+shifts 2 -4 15 1099511627776 15
+long 27000000000 1 9223372036854775807 9223372036854775807
+bits 48 255 240 -6
+double 0.30000000000000004 0.3 Infinity NaN -Infinity
+casts 3 -3 0 2147483647 -9223372036854775808 -56 4464 A
+float 1.5 33.333332 1.0E10 1.0E-5 1.23456789E8 1.0E7
+compare false false true 1
+char c 99 d true
+loop 1,2,4,5,7,8,10,11,13,14,
+do 56
+ternary big 2
+switch 1 one 0
+switch 2 two 0
+switch 5 five 0
+switch 100 many 1
+switch -3 many 30
+string switch apple 1
+string switch pear 2
+string switch fig 2
+string switch Aa 3
+string switch BB 4
+enum RED 0 GREEN r
+enum GREEN 1 BLUE g
+enum BLUE 2 RED b
+enum valueOf-free BLUE -2
+pattern big circle 12.56
+pattern rect 12
+pattern string of 4
+pattern int 43
+pattern null!
+record Circle[r=1.5] eq true hash true Rect[w=2, h=5]
+virtual dog says woof
+virtual dog says yip (woof)
+default method Rect(6.0)
+catch err:/ by zero 3
+boom custom 7
+finally 2 1 counter 22
+cce caught
+aioobe Index 5 out of bounds for length 2
+npe caught
+nfe For input string: "x1"
+nested bottom
+grid 3x4 5 [0, 0, 5, 0]
+arrays 3 2.5 2 2
+split 4 the-quick-brown-fox
+lambda 49 7 0 15 16
+runnable 126
+map 3 2 -1 3 true
+sorted [1, 3, 5, 9]
+removeIf [1, 3] true 1
+set 2
+iterator 4
+optional v! false
+string [Hello, World] 16 HELLO, WORLD 9 World o -1 hihihi
+format 5-x-3.14 4 69609650 true
+builder cba 1c2.5truenull
+boxing true 5 true ff 2147483647
+fib 6765 2432902008176640000
+math 9 4.5 12.0 1024.0 3 -2 2
+regex split [a, b, c, d] [x, y, z] [a, b:c] [b, , :and:f, , ] [a, b, c]
+regex replace world hello baa a$b$c Tab_Here -x-
+regex matches true false true true true
+matcher a:1@0-1 bb:22@5-7 ccc:333@12-15 2
+append <a>Hi <b>there fOO true false
+pattern flags true true true
+syntax error caught
+predicates true false true true false true
+functions 11 12 same
+consumers [q, Q]
+files true [line one, line two] 18 data.txt sub
+reader alpha|beta|null
+file true legacy.txt 3 false
+missing file NoSuchFileException
+cleaned false
+printwriter p42
+properties 1 fallback /
+appendable ,aby5!qrellbc|abc
+duration PT1H30M5.25S 5405250 1 PT0S PT-0.5S 1
+instant 2025-12-09T17:06:40.123Z 1765300060123 1970-01-01T00:00:00Z true
+local 2025-12-09T17:06:40 2025/12/09 17:06:40 Tue Dec PM 9
+updater 1 1 6 true 10 concat
+invoker DEFAULT first
+invoker LATE second
+invoker
+arrays 4 0 z [3, 5, 7, 9, 0, 0] true 3 -3 994 [q, null]
+duration parse PT1H30M 172803500 PT-6H-3M
+boxing lambdas Boolean true Character x 3
+indexes 5 7 3 3 -1 9 -1
+failed future true recovered boom null/IllegalStateException
+join threw boom
+props v d 2
+bits {1, 5, 64, 70, 71, 72} {0, 2, 64, 70, 71, 72} {64, 70, 71, 72} 6 73 64 73 true true true
+threads ran sub worker false
+decimal 1,234,567.89 -0.01 0.12 42.00 2.2 2.4 7 12.3% 0 1,000,000,000.00
+number 98,765.4 0.1 0.3 -0.3 007 3.14 0 0.5 -0
+writers hello filter closed a=1|b#
+data out 45 45 [1, -2, -2, -44, 0, 90, 7, 91, -51, 21, -1, -1]
+data in true -2 -300 Z 123456789 -9876543210 1.5 -0.1 héllo0€ 65 66 -1
+eof null
+zip 31 139 compress me compress me compress me 200 120
+streams li 2 4 ne o ünï code edcba
+more streams 12 34 1 ff 4 π=3 [0, 1, 2, -56, 0, 0, 0, 7] 8 2 0 true
+math 2.0 -4.0 0 -2 3 0 9223372036854775807 NaN 0.0 -0.0 NaN 2 2 -4 4 -1.0 -0.0 5.0 3.0 1.0 0.0 3.0 0.0 0.0
+math exact integer overflow;long overflow;integer overflow; 5 1 10 -3.0 2.220446049250313E-16 1.0000001 180.0 3.141592653589793
+misc iter 2 1 b true a false abcd [MERCURY, venus!, EARTH] [EARTH] Planet venus!
+misc map 1 null true false {x=11, y=21} --ell--- Index 5 out of bounds for length 3 1
+misc search 3 -3 1 -12 127 5 1 -1 -1 true 1 101 16777216
+misc other abcdef 1 5 2 true false 1 0
+hash map {zebra=5, banana=6, date=4, plum=4, cherry=6, kiwi=4, fig=3, lime=4, grape=5, nut=3, mango=5, apple=5, lemon=5, pear=4, olive=5, rasp=4, melon=5, quince=6}
+hash keys [zebra, banana, date, plum, cherry, kiwi, fig, lime, grape, nut, mango, apple, lemon, pear, olive, rasp, melon, quince] values [5, 6, 4, 4, 6, 4, 3, 4, 5, 3, 5, 5, 5, 4, 5, 4, 5, 6]
+hash set [64, 16, 17, 1, 33, 3, 100, -5, 1000] first 64 list [64, 16, 17, 1, 33, 3, 100, -5, 1000]
+collected [bravo, alpha, delta, charlie] {1=[x, w], 2=[yy], 3=[zzz]}
+tree apple zebra mango lime mango {apple=5, banana=6} {rasp=4, zebra=5} {kiwi=4, lemon=5, lime=4}
+tree set [1000, 100, 64, 33, 17, 16, 3, 1, -5] 1000 33 [1000, 100, 64, 33] -5 [1, 3, 16, 17, 33, 64, 100, 1000]
+linked copy {date=4, plum=4, kiwi=4, fig=3, lime=4, nut=3, pear=4, rasp=4} true true true 994
+entries [banana, cherry, quince] apple=5
+uuid 36532b5e-c442-3dbb-a24c-c7e55d0f979a 3 2 ffffffff-ffff-ffff-0000-000000000005 -1 -1 1 5
+big 12.3400 4 12.34 12.3466 123.4000 12.3 1E-9 123000 3825404 false 0
+big int 123456789012345678901234567890 123456789012345678901234567891 1915528825 18ee90ff6c373e0ee4e3f0ad2 97 -11111111 42
+sorted [-3, 0, 2, 5, 9] [-7.25, -0.0, 0.0, 0.5, NaN] [pear, Apple, banana, fig] [3, 2, 1] [[1, 2], [3]] java.lang.IllegalStateException: inner
+chars falsetruetrue Éß true 128512 true STRASSE 35
+boxed hashes 1073217536 -1072693248 6 120 300
+views {b=2, z=26} [b, z] 2 [2, 26] true
+iter remove [1, 3, 5] stack z y 2 false [x, y]
+proxy 18 default tag true true proxy:toString
+proxy run run true
+class Settings conf.Conformance$Settings int [Ljava.lang.String; false true true
+fields [name:String, maxCount:int, ratio:double, enabled:boolean, tags:List, limits:Map, inner:Inner, skipped:int/transient, shared:int/static]
+field get alpha the name 3 true
+field set beta 7 Integer
+generic interface java.util.List [class java.lang.String] java.util.Map<java.lang.String, java.lang.Integer>
+method twice 42 int 1
+no such field missing
+enum constants [FAST, SLOW]
+record 2 x int 3
+forName String Settings
+not found com.example.Missing
+assignable true false true null Object
+array 3 42
+gson to {"name":"alpha","max_count":5,"ratio":0.5,"enabled":true,"tags":["x","y"],"limits":{"a":1},"inner":{"label":"in"}}
+gson from from json 11 0.5 [p] {z=26} deep 4
+gson generic [1, 2, null, 4]
+gson tree 5 2.5 true {"a":[1,2.5,"s",null,true],"b":{"c":null}}
+gson map {key.one=One, key.two=null}
+gson pretty {|  "k": 1|}
+gson error JsonSyntaxException
+done
+nbt Alex 7 1234567890123 true Optional.empty true 8
+nbt list 2 b 0.25
+nbt copy 7 8 false true false
+nbt sorted keys [ids, inner, level, name, op, seen, tags, x]
+nbt snbt {speed:0.25f} ["a","b"] 5
+nbt file true Alex 2
+nbt stream 134 51966 true after 0
+nbt compressed stream true 31 139
+codec id "calcite:home" "calcite:home"
+codec uuid [I;19088743,-1985229329,-19088744,1985229328] true "01234567-89ab-cdef-fedc-ba9876543210"
+codec pos [I;10,64,-3] BlockPos{x=10, y=64, z=-3}
+codec record nbt {name:"base",pos:[I;10,64,-3],uses:3}
+codec record json {"name":"base","pos":[10,64,-3],"uses":3}
+codec record back true true
+codec list [1,2,3] ["x","y"]
+codec error true true
+codec convert {name:"base",pos:[10b,64b,-3b],uses:3b}
+vec (1.0, 2.0, 3.0) (-1.0, 2.5, 7.0) (3.0, 1.5, -1.0) (2.0, 4.0, 6.0) (-1.0, -2.0, -3.0)
+vec math 11.0 (6.5, -10.0, 4.5) 3.7416573867739413 14.0 3.5 12.25
+vec norm (0.2672612419124244, 0.5345224838248488, 0.8017837257372732) 3.1622776601683795 (2.0, 6.0, 12.0) (2.0, 3.0, 4.0) 1.0 2.0 true
+vec block (1.5, 2.5, 3.5) (1.5, 2.0, 3.5) BlockPos{x=1, y=1, z=3}
+vec zero (0.0, 0.0, 0.0) (0.0, 0.0, 0.0) true true
+mth -2 2 10 2.0 10.0 4.0 3 2.25 2
+hocon 1 [1, 2] 5 {"b":{"c":"hi"}}
+config annotated 1 true 1 ConfigSerializable true class conf.ConfigConformance$Settings
+config probe true true true true class conf.ConfigConformance$Settings
+config written costs {|    tp=5|}|enabled=true|# Shown to players on join|greeting=Welcome|limits {|    cooldown=1.5|    homes=3|}|max-players=20|worlds=[|    overworld,|    nether|]|
+config read Hi there 50 true [a, b, c] {tp=5} 7 1.5
+config node 7 true 3 Hi there

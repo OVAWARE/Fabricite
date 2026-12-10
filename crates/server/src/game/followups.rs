@@ -17,7 +17,18 @@ impl Game {
             }
             Followup::Chat(message) => {
                 let content = message.content.clone();
-                self.chain_chat(origin, Chained::Chat(message), Some(content));
+                let sender = self.player(origin).map(PlayListener::uuid);
+                if let Some(player) = sender {
+                    let this = self.player_value(origin);
+                    let site = self.mixin_site(("net/minecraft/server/network/ServerGamePacketListenerImpl", "handleChat", "(Lnet/minecraft/network/protocol/game/ServerboundChatPacket;)V"), calcite_modkit::Point::Head, &this, &mut [calcite_modkit::Value::null()], None);
+                    if site.cancelled || self.fire_mods(&calcite_modkit::GameEvent::ChatAllow { player, text: content.clone() }) {
+                        return;
+                    }
+                }
+                self.chain_chat(origin, Chained::Chat(message), Some(content.clone()));
+                if let Some(player) = sender {
+                    self.fire_mods(&calcite_modkit::GameEvent::Chat { player, text: content });
+                }
             }
             Followup::Chained => self.run_chained(origin),
             Followup::InitializeChat(session) => self.chain_task(origin, Chained::InitializeChat(session)),

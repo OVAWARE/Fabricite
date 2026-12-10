@@ -93,6 +93,14 @@ impl ConfigurationListener {
         }
     }
 
+    /// A player coming back after a kickless restart: the client already accepted the code of conduct and has the
+    /// server's resource pack, and it will not resend its settings, so those carry over.
+    pub fn resumed(profile: Profile, started: u64, information: ClientInformation) -> ConfigurationListener {
+        let mut listener = ConfigurationListener::new(profile, started, (false, false));
+        listener.information = information;
+        listener
+    }
+
     pub fn tick(
         &mut self,
         now: u64,

@@ -1,0 +1,17 @@
+[package]
+name = "calcite-modkit"
+description = "Runtime for Java mods converted to Rust by calcite-modport: the Java object model, the JDK subset and the bridge from Minecraft, Fabric and NeoForge calls to Calcite"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+calcite-java.workspace = true
+calcite-nbt.workspace = true
+flate2.workspace = true
+fancy-regex.workspace = true
+serde_json.workspace = true
+stacker.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,127 @@
+#![allow(unused, non_snake_case, unreachable_code, unused_assignments, unused_mut, clippy::all)]
+use calcite_modkit::class::*;
+use calcite_modkit::rt::{Call, Rt, Thrown};
+use calcite_modkit::value::*;
+
+pub fn m3(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut s0a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s0a = rt.make_lambda("com/mojang/datafixers/util/Function3", "apply", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", Target::Outside { call: Call::Interface, owner: "com/mojang/datafixers/util/Function7", name: "lambda$curry3$5", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lcom/mojang/datafixers/util/Function4;" }, vec![Value::R(s0a.clone())]);
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub fn m13(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut l1a: Ref = None;
+let mut l2a: Ref = None;
+let mut l3a: Ref = None;
+let mut s0a: Ref = None;
+let mut s1a: Ref = None;
+let mut s2a: Ref = None;
+let mut s3a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+    l1a = args.get(1).map_or(None, |value| value.r());
+    l2a = args.get(2).map_or(None, |value| value.r());
+    l3a = args.get(3).map_or(None, |value| value.r());
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s1a = l1a.clone();
+s2a = l2a.clone();
+s3a = l3a.clone();
+s0a = rt.make_lambda("com/mojang/datafixers/util/Function4", "apply", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", Target::Outside { call: Call::Interface, owner: "com/mojang/datafixers/util/Function7", name: "lambda$curry3$4", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" }, vec![Value::R(s0a.clone()), Value::R(s1a.clone()), Value::R(s2a.clone()), Value::R(s3a.clone())]);
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub fn m14(rt: &mut Rt<'_>, args: &[Value]) -> JResult<Value> {
+let mut l0a: Ref = None;
+let mut l1a: Ref = None;
+let mut l2a: Ref = None;
+let mut l3a: Ref = None;
+let mut l4a: Ref = None;
+let mut l5a: Ref = None;
+let mut l6a: Ref = None;
+let mut l7a: Ref = None;
+let mut s0a: Ref = None;
+let mut s1a: Ref = None;
+let mut s2a: Ref = None;
+let mut s3a: Ref = None;
+let mut s4a: Ref = None;
+let mut s5a: Ref = None;
+let mut s6a: Ref = None;
+let mut s7a: Ref = None;
+    l0a = args.first().and_then(Value::r);
+    l1a = args.get(1).map_or(None, |value| value.r());
+    l2a = args.get(2).map_or(None, |value| value.r());
+    l3a = args.get(3).map_or(None, |value| value.r());
+    l4a = args.get(4).map_or(None, |value| value.r());
+    l5a = args.get(5).map_or(None, |value| value.r());
+    l6a = args.get(6).map_or(None, |value| value.r());
+    l7a = args.get(7).map_or(None, |value| value.r());
+let mut pc: u32 = 0;
+'run: loop {
+match pc {
+0 => {
+s0a = l0a.clone();
+s1a = l1a.clone();
+s2a = l2a.clone();
+s3a = l3a.clone();
+s4a = l4a.clone();
+s5a = l5a.clone();
+s6a = l6a.clone();
+s7a = l7a.clone();
+s0a = rt.invoke(Call::Interface, "com/mojang/datafixers/util/Function7", "apply", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", &[Value::R(s0a.clone()), Value::R(s1a.clone()), Value::R(s2a.clone()), Value::R(s3a.clone()), Value::R(s4a.clone()), Value::R(s5a.clone()), Value::R(s6a.clone()), Value::R(s7a.clone())])?.r();
+return Ok(Value::R(s0a.clone()));
+}
+_ => return Err(rt.unsupported("a jump to an unknown offset")),
+}
+}
+}
+
+pub static CLASS: ClassInfo = ClassInfo {
+    name: "com/mojang/datafixers/util/Function7",
+    super_name: "java/lang/Object",
+    interfaces: &[],
+    is_interface: true,
+    methods: &[
+        MethodInfo { name: "apply", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x401, signature: Some("(TT1;TT2;TT3;TT4;TT5;TT6;TT7;)TR;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry", descriptor: "()Ljava/util/function/Function;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Ljava/util/function/Function<TT1;Lcom/mojang/datafixers/util/Function6<TT2;TT3;TT4;TT5;TT6;TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry2", descriptor: "()Ljava/util/function/BiFunction;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Ljava/util/function/BiFunction<TT1;TT2;Lcom/mojang/datafixers/util/Function5<TT3;TT4;TT5;TT6;TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry3", descriptor: "()Lcom/mojang/datafixers/util/Function3;", is_static: false, code: Some(m3 as MethodFn), subscribes: None, meta: Meta { access: 0x1, signature: Some("()Lcom/mojang/datafixers/util/Function3<TT1;TT2;TT3;Lcom/mojang/datafixers/util/Function4<TT4;TT5;TT6;TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry4", descriptor: "()Lcom/mojang/datafixers/util/Function4;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Lcom/mojang/datafixers/util/Function4<TT1;TT2;TT3;TT4;Lcom/mojang/datafixers/util/Function3<TT5;TT6;TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry5", descriptor: "()Lcom/mojang/datafixers/util/Function5;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Lcom/mojang/datafixers/util/Function5<TT1;TT2;TT3;TT4;TT5;Ljava/util/function/BiFunction<TT6;TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "curry6", descriptor: "()Lcom/mojang/datafixers/util/Function6;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1, signature: Some("()Lcom/mojang/datafixers/util/Function6<TT1;TT2;TT3;TT4;TT5;TT6;Ljava/util/function/Function<TT7;TR;>;>;"), annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry6$11", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/function/Function;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry6$10", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry5$9", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/function/BiFunction;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry5$8", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry4$7", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lcom/mojang/datafixers/util/Function3;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry4$6", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry3$5", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lcom/mojang/datafixers/util/Function4;", is_static: false, code: Some(m13 as MethodFn), subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry3$4", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: Some(m14 as MethodFn), subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry2$3", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Lcom/mojang/datafixers/util/Function5;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry2$2", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry$1", descriptor: "(Ljava/lang/Object;)Lcom/mojang/datafixers/util/Function6;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+        MethodInfo { name: "lambda$curry$0", descriptor: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", is_static: false, code: None, subscribes: None, meta: Meta { access: 0x1002, signature: None, annotations: &[] }, default: None },
+    ],
+    fields: &[],
+    annotations: &[],
+    meta: Meta { access: 0x601, signature: Some("<T1:Ljava/lang/Object;T2:Ljava/lang/Object;T3:Ljava/lang/Object;T4:Ljava/lang/Object;T5:Ljava/lang/Object;T6:Ljava/lang/Object;T7:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;"), annotations: &[] },
+    record: &[],
+};

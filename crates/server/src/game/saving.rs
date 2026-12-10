@@ -194,20 +194,27 @@ impl Game {
     }
 
     pub(super) fn stop(&mut self) {
+        self.mixin_site(("net/minecraft/server/MinecraftServer", "stopServer", "()V"), calcite_modkit::Point::Head, &calcite_modkit::Value::null(), &mut [], None);
+        self.fire_mods(&calcite_modkit::GameEvent::ServerStopping);
         self.shared.notifier.notify("server/stopping", None);
         log::info("Stopping server");
         log::info("Saving players");
         self.no_save = false;
         self.save_all(true, true);
-        for (id, _) in self.in_game() {
-            let reason = translatable("multiplayer.disconnect.server_shutdown");
-            let _ = self.peers[&id].commands.send(Command::Disconnect(reason));
+        if self.restarting {
+            self.hand_off_players();
+        } else {
+            for (id, _) in self.in_game() {
+                let reason = translatable("multiplayer.disconnect.server_shutdown");
+                let _ = self.peers[&id].commands.send(Command::Disconnect(reason));
+            }
         }
         log::info("Saving worlds");
         self.shared.world.save_protos();
         self.log_level_saves();
         self.save_chunks(ChunkSave::Closing, true);
         self.shared.world.close_chunk_writer();
+        self.fire_mods(&calcite_modkit::GameEvent::ServerStopped);
     }
 
     pub(super) fn stop_after_worker_crash(&mut self, trace: &str) {
@@ -223,5 +230,37 @@ impl Game {
         }
         log::info("Saving worlds");
         log::error(&format!("Exception stopping the server\n{trace}"));
+    }
+}
+
+impl Game {
+    /// Moves every player into the configuration phase so their connections can cross a restart, and turns away
+    /// anyone still logging in, who can simply join again.
+    fn hand_off_players(&mut self) {
+        let start = calcite_protocol::play::start_configuration();
+        let mut handed = 0;
+        let ids: Vec<crate::messages::ConnectionId> = self.peers.keys().copied().collect();
+        for id in ids {
+            let Some(peer) = self.peers.get(&id) else {
+                continue;
+            };
+            if peer.closing.is_some() {
+                continue;
+            }
+            match &peer.listener {
+                super::Listener::Play(player) => {
+                    let handoff = crate::messages::HandOff { packet: start.clone(), profile: player.profile.clone(), information: player.client_information().clone() };
+                    let _ = peer.commands.send(Command::HandOff(Box::new(handoff)));
+                    handed += 1;
+                }
+                super::Listener::Login(_) | super::Listener::Configuration(_) => {
+                    let reason = calcite_protocol::Component::translatable("disconnect.genericReason", vec![calcite_protocol::Component::Text("The server is restarting, please join again".to_owned())]);
+                    let _ = peer.commands.send(Command::Disconnect(reason));
+                }
+                super::Listener::Gone => {}
+            }
+        }
+        log::info(&format!("Handing {handed} player(s) over to the restarted server"));
+        self.handed_off = handed;
     }
 }

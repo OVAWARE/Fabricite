@@ -243,7 +243,12 @@ impl Game {
     }
 
     pub(super) fn run_player_death_hooks(&mut self, id: ConnectionId, level: usize, mut dying: Dying) {
+        let this = self.player_value(id);
+        self.mixin_site(("net/minecraft/server/level/ServerPlayer", "die", "(Lnet/minecraft/world/damagesource/DamageSource;)V"), calcite_modkit::Point::Head, &this, &mut [calcite_modkit::Value::null()], None);
         self.run_death_hooks(level, &mut dying);
+        if let Some(uuid) = self.player(id).map(super::play::PlayListener::uuid) {
+            self.fire_mods(&calcite_modkit::GameEvent::Death { player: uuid, cause: String::new() });
+        }
         if let Some(player) = self.player_mut(id) {
             player.restore_random(dying.random);
         }

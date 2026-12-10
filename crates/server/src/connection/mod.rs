@@ -29,7 +29,18 @@ const RATE_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
 enum Flow {
     Continue,
     Close,
+    /// The client acknowledged reconfiguration for a restart: stop reading and hand the connection over.
+    Park,
 }
+
+enum Ended {
+    Closed(Component),
+    Parked(TcpStream, Vec<u8>),
+}
+
+/// Keep-alive ids Calcite uses while a connection is parked across a restart. Real ones are millisecond clocks.
+pub(crate) const PARKED_KEEP_ALIVE: i64 = 0x4341_4C43_0000_0000;
+const PARKED_KEEP_ALIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn closed_by_client() -> Component {
     Component::translatable("multiplayer.disconnect.generic", Vec::new())
@@ -64,6 +75,7 @@ struct Connection<'a> {
     requested_name: Option<String>,
     challenge: [u8; CHALLENGE_BYTES],
     cipher: Option<Cipher>,
+    handoff: Option<Box<crate::messages::HandOff>>,
 }
 
 struct OpenConnection<'a>(&'a AtomicUsize);
@@ -97,24 +109,206 @@ pub async fn run(
         requested_name: None,
         challenge: [0; CHALLENGE_BYTES],
         cipher: None,
+        handoff: None,
     };
-    let reason = connection.serve(stream, &outbox).await;
-    outbox.close();
-    if connection.joined {
-        connection.link.close(reason.clone());
-        let _ = state.events.send(Event::Closed { id, reason });
+    let ended = connection.serve(stream, &outbox, Vec::new()).await;
+    connection.finish(ended, &outbox);
+}
+
+/// Picks a connection back up after a kickless restart: keeps the client alive while the server starts, then sends it
+/// through configuration again and into the world.
+pub async fn resume(
+    stream: TcpStream,
+    parcel: crate::restart::Parcel,
+    id: ConnectionId,
+    mut ready: tokio::sync::watch::Receiver<Option<Arc<NetworkState>>>,
+) {
+    let mut held = Held {
+        cipher: parcel.cipher().and_then(|state| Cipher::resume(&state)),
+        compression: parcel.threshold.map(|threshold| Compression { threshold, compressor: Compressor::default(), decompressor: Decompressor::default() }),
+        buffer: parcel.pending(),
+        stashed: Vec::new(),
+    };
+    let mut stream = stream;
+    let state = loop {
+        if let Some(state) = ready.borrow().clone() {
+            break Some(state);
+        }
+        tokio::select! {
+            changed = ready.changed() => {
+                if changed.is_err() {
+                    break None;
+                }
+            }
+            () = tokio::time::sleep(crate::clock::real(PARKED_KEEP_ALIVE_EVERY)) => {
+                if held.keep_alive(&mut stream).await.is_err() {
+                    return;
+                }
+            }
+            read = held.read(&mut stream) => {
+                if read.is_err() {
+                    return;
+                }
+            }
+        }
+    };
+    let Some(state) = state else {
+        let reason = Component::translatable("disconnect.genericReason", vec![Component::Text("The server failed to restart".to_owned())]);
+        let _ = held.send(&mut stream, &calcite_protocol::configuration::disconnect(&reason)).await;
+        return;
+    };
+    let _open = OpenConnection(&state.open);
+    state.open.fetch_add(1, Ordering::Relaxed);
+    let outbox = Outbox::new();
+    let address = parcel.socket_address();
+    let mut connection = Connection {
+        id,
+        address,
+        state: &state,
+        phase: Phase::Configuration,
+        out: Vec::new(),
+        scratch: Vec::new(),
+        compression: held.compression.take(),
+        commands: Some(outbox.clone()),
+        joined: true,
+        link: Arc::new(Link::default()),
+        closed_by: None,
+        requested_name: Some(parcel.name.clone()),
+        challenge: [0; CHALLENGE_BYTES],
+        cipher: held.cipher.take(),
+        handoff: None,
+    };
+    let resumed = Event::Resumed {
+        id,
+        address,
+        commands: outbox.clone(),
+        link: Arc::clone(&connection.link),
+        profile: parcel.profile(),
+        information: parcel.information(),
+        at: crate::clock::Moment::now(),
+    };
+    if state.events.send(resumed).is_err() {
+        return;
+    }
+    for packet in &state.sync.start {
+        connection.send(packet);
+    }
+    for packet in std::mem::take(&mut held.stashed) {
+        if connection.receive_configuration(&packet) != Flow::Continue {
+            break;
+        }
+    }
+    let ended = connection.serve(stream, &outbox, std::mem::take(&mut held.buffer)).await;
+    connection.finish(ended, &outbox);
+}
+
+/// A parked connection while the restarted server starts: it answers nothing but keeps the client from timing out.
+struct Held {
+    cipher: Option<Cipher>,
+    compression: Option<Compression>,
+    buffer: Vec<u8>,
+    stashed: Vec<Vec<u8>>,
+}
+
+impl Held {
+    async fn send(&mut self, stream: &mut TcpStream, packet: &[u8]) -> std::io::Result<()> {
+        let mut body = Vec::new();
+        let packet = match &mut self.compression {
+            Some(compression) => {
+                compression.compressor.encode(packet, compression.threshold, &mut body).map_err(|error| std::io::Error::other(error.java_message()))?;
+                body.as_slice()
+            }
+            None => packet,
+        };
+        let mut out = Vec::new();
+        frame_into(&mut out, packet).map_err(|_| std::io::Error::other("frame too large"))?;
+        if let Some(cipher) = &mut self.cipher {
+            cipher.encrypt(&mut out);
+        }
+        stream.write_all(&out).await
+    }
+
+    async fn keep_alive(&mut self, stream: &mut TcpStream) -> std::io::Result<()> {
+        let challenge = PARKED_KEEP_ALIVE | (std::time::UNIX_EPOCH.elapsed().map_or(0, |time| time.as_millis() as i64) & 0xFFFF_FFFF);
+        self.send(stream, &calcite_protocol::configuration::keep_alive(challenge)).await
+    }
+
+    /// Reads what the client sends, answering nothing: our keep-alive replies are dropped and anything else waits.
+    async fn read(&mut self, stream: &mut TcpStream) -> std::io::Result<()> {
+        let unread = self.buffer.len();
+        if stream.read_buf(&mut self.buffer).await? == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        if let Some(cipher) = &mut self.cipher {
+            cipher.decrypt(&mut self.buffer[unread..]);
+        }
+        let mut consumed = 0;
+        while let Ok(Some((header, length))) = split_frame(&self.buffer[consumed..]) {
+            let start = consumed + header;
+            consumed = start + length;
+            let body = &self.buffer[start..consumed];
+            let mut decompressed = Vec::new();
+            let packet = match &mut self.compression {
+                Some(compression) => {
+                    if compression.decompressor.decode(body, compression.threshold, &mut decompressed).is_err() {
+                        return Err(std::io::Error::other("bad compressed packet"));
+                    }
+                    decompressed.as_slice()
+                }
+                None => body,
+            };
+            match calcite_protocol::configuration::Serverbound::decode(packet) {
+                Ok(calcite_protocol::configuration::Serverbound::KeepAlive(challenge)) if challenge & PARKED_KEEP_ALIVE == PARKED_KEEP_ALIVE => {}
+                _ => self.stashed.push(packet.to_vec()),
+            }
+        }
+        self.buffer.drain(..consumed);
+        Ok(())
     }
 }
 
 impl Connection<'_> {
+    fn finish(&mut self, ended: Ended, outbox: &Outbox) {
+        outbox.close();
+        match ended {
+            Ended::Closed(reason) => {
+                if self.joined {
+                    self.link.close(reason.clone());
+                    let _ = self.state.events.send(Event::Closed { id: self.id, reason });
+                }
+            }
+            Ended::Parked(stream, pending) => {
+                let Some(handoff) = self.handoff.take() else {
+                    return;
+                };
+                let Ok(stream) = stream.into_std() else {
+                    return;
+                };
+                let parcel = crate::restart::Parcel::new(
+                    &handoff.profile,
+                    &handoff.information,
+                    self.address,
+                    self.cipher.as_ref().map(Cipher::state),
+                    self.compression.as_ref().map(|compression| compression.threshold),
+                    &pending,
+                );
+                let handoffs = &self.state.handoffs;
+                handoffs.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((parcel, stream));
+                handoffs.arrived.notify_one();
+            }
+        }
+    }
+
     async fn serve(
         &mut self,
         mut stream: TcpStream,
         outbox: &Outbox,
-    ) -> Component {
+        initial: Vec<u8>,
+    ) -> Ended {
         let mut taken = Vec::new();
         let _ = stream.set_nodelay(true);
-        let mut buffer = Vec::with_capacity(1024);
+        let mut buffer = initial;
+        buffer.reserve(1024);
         let mut first_read = true;
         let mut deadline = Instant::now() + crate::clock::real(self.state.read_timeout);
         let mut second = interval(crate::clock::real(RATE_PERIOD));
@@ -124,8 +318,8 @@ impl Connection<'_> {
             let flow = tokio::select! {
                 read = stream.read_buf(&mut buffer) => {
                     match read {
-                        Ok(0) => return closed_by_client(),
-                        Err(_) => return internal_exception(crate::log::connection_reset()),
+                        Ok(0) => return Ended::Closed(closed_by_client()),
+                        Err(_) => return Ended::Closed(internal_exception(crate::log::connection_reset())),
                         Ok(_) => {}
                     }
                     if let Some(cipher) = &mut self.cipher {
@@ -136,7 +330,7 @@ impl Connection<'_> {
                         first_read = false;
                         if let Some(reply) = self.legacy_reply(&buffer) {
                             let _ = stream.write_all(&reply).await;
-                            return closed_by_client();
+                            return Ended::Closed(closed_by_client());
                         }
                     }
                     self.receive_frames(&mut buffer)
@@ -145,13 +339,13 @@ impl Connection<'_> {
                     outbox.swap(&mut taken);
                     let mut flow = Flow::Continue;
                     for command in taken.drain(..) {
-                        if flow == Flow::Continue {
+                        if flow == Flow::Continue && self.handoff.is_none() {
                             flow = self.command(command).await;
                         }
                     }
                     flow
                 }
-                () = sleep_until(deadline) => return Component::translatable("disconnect.timeout", Vec::new()),
+                () = sleep_until(deadline) => return Ended::Closed(Component::translatable("disconnect.timeout", Vec::new())),
                 _ = second.tick(), if !self.joined => {
                     if self.link.over_rate_limit(self.state.rate_limit) {
                         self.disconnect(&Component::translatable(EXCEEDED_RATE, Vec::new()))
@@ -162,12 +356,15 @@ impl Connection<'_> {
             };
             if !self.out.is_empty() {
                 if stream.write_all(&self.out).await.is_err() {
-                    return internal_exception(crate::log::connection_reset());
+                    return Ended::Closed(internal_exception(crate::log::connection_reset()));
                 }
                 self.out.clear();
             }
             if flow == Flow::Close {
-                return self.closed_by.take().unwrap_or_else(closed_by_client);
+                return Ended::Closed(self.closed_by.take().unwrap_or_else(closed_by_client));
+            }
+            if flow == Flow::Park {
+                return Ended::Parked(stream, buffer);
             }
         }
     }
@@ -234,6 +431,10 @@ impl Connection<'_> {
 
     async fn command(&mut self, command: Command) -> Flow {
         match command {
+            Command::HandOff(handoff) => {
+                self.send(&handoff.packet);
+                self.handoff = Some(handoff);
+            }
             Command::Send(packet) => {
                 if let Err(error) = self.try_send(&packet) {
                     return self.fail(&error);

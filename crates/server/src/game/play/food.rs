@@ -59,6 +59,20 @@ impl Food {
         self.tick_timer
     }
 
+    /// Values a converted mod set (`/heal` or `/feed` from an essentials mod, say), clamped as vanilla's setters
+    /// leave them.
+    pub fn set_for_mods(&mut self, level: Option<i32>, saturation: Option<f32>, exhaustion: Option<f32>) {
+        if let Some(level) = level {
+            self.level = level;
+        }
+        if let Some(saturation) = saturation {
+            self.saturation = saturation;
+        }
+        if let Some(exhaustion) = exhaustion {
+            self.exhaustion = exhaustion.min(MAX_EXHAUSTION);
+        }
+    }
+
     pub fn add_exhaustion(&mut self, amount: f32) {
         self.exhaustion = (self.exhaustion + amount).min(MAX_EXHAUSTION);
     }

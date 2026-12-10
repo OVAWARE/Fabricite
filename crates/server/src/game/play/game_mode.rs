@@ -56,3 +56,14 @@ impl PlayListener {
         self.entity_data.mark_effects_dirty();
     }
 }
+
+impl PlayListener {
+    pub fn abilities_for_mods(&self) -> calcite_modkit::host::Abilities {
+        self.abilities.for_mods()
+    }
+
+    pub fn set_abilities_from_mods(&mut self, abilities: calcite_modkit::host::Abilities, commands: &Outbox) {
+        self.abilities.set_from_mods(abilities);
+        self.update_abilities(commands);
+    }
+}

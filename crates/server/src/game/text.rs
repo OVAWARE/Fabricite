@@ -39,6 +39,33 @@ impl Text {
         self
     }
 
+    pub fn keybind(key: &str) -> Text {
+        Text {
+            fields: vec![("keybind", Tag::String(key.to_owned()))],
+            siblings: Vec::new(),
+        }
+    }
+
+    pub fn fallback(self, fallback: &str) -> Text {
+        self.with("fallback", Tag::String(fallback.to_owned()))
+    }
+
+    /// Sets a decoration (`bold`, `italic`, `underlined`, `strikethrough`, `obfuscated`) on or explicitly off.
+    pub fn flag(self, name: &'static str, on: bool) -> Text {
+        self.with(name, Tag::Byte(i8::from(on)))
+    }
+
+    pub fn font(self, font: &str) -> Text {
+        self.with("font", Tag::String(font.to_owned()))
+    }
+
+    /// A click event: `value_field` is `command`, `url`, `page` or `value` depending on the action.
+    pub fn click(self, action: &str, value_field: &str, value: &str) -> Text {
+        let value = if value_field == "page" { Tag::Int(value.parse().unwrap_or(1)) } else { Tag::String(value.to_owned()) };
+        let event = compound(vec![("action", Tag::String(action.to_owned())), (value_field, value)]);
+        self.with("click_event", event)
+    }
+
     pub fn color(self, color: &str) -> Text {
         self.with("color", Tag::String(color.to_owned()))
     }

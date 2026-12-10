@@ -55,6 +55,23 @@ const INTERRUPTED_EXIT: u8 = 130;
 const TERMINATED_EXIT: u8 = 143;
 
 pub async fn run(properties: ServerProperties, config: &Config, options: &Options) -> ExitCode {
+    // After a kickless restart: take the players back before anything slow, and keep them alive while we start.
+    let resumed = crate::restart::take_over();
+    let (ready, ready_receiver) = tokio::sync::watch::channel(None);
+    let mut first_id: crate::messages::ConnectionId = 0;
+    let resumed_listener = resumed.map(|resumed| {
+        log::info(&format!("Restarted with {} player(s) waiting", resumed.connections.len()));
+        for (parcel, stream) in resumed.connections {
+            match tokio::net::TcpStream::from_std(stream) {
+                Ok(stream) => {
+                    tokio::spawn(crate::connection::resume(stream, parcel, first_id, ready_receiver.clone()));
+                    first_id += 1;
+                }
+                Err(error) => log::warn(&format!("Lost a player across the restart: {error}")),
+            }
+        }
+        resumed.listener
+    });
     let services = match Services::start(&config.services) {
         Ok(services) => Arc::new(services),
         Err(error) => {
@@ -228,7 +245,11 @@ java.lang.IllegalArgumentException: {error}"));
     };
     let ip = &properties.server_ip;
     log::info(&format!("Starting Minecraft server on {}:{port}", if ip.is_empty() { "*" } else { ip }));
-    let listener = match network::bind(ip, port, config.network.listen_backlog) {
+    let bound = match resumed_listener {
+        Some(listener) => tokio::net::TcpListener::from_std(listener),
+        None => network::bind(ip, port, config.network.listen_backlog),
+    };
+    let listener = match bound {
         Ok(listener) => listener,
         Err(error) => {
             log::warn("**** FAILED TO BIND TO PORT!");
@@ -269,6 +290,8 @@ java.lang.IllegalArgumentException: {error}"));
         replies_to_status: AtomicBool::new(properties.enable_status),
         accepts_transfers: AtomicBool::new(properties.accepts_transfers),
     });
+    #[cfg(unix)]
+    tokio::spawn(restart_on_signal(events.clone()));
     let console = events.clone();
     if let Err(error) = thread::Builder::new()
         .name("Server console handler".to_owned())
@@ -326,7 +349,9 @@ java.lang.IllegalArgumentException: {error}"));
         }
         Err(_) => return ExitCode::FAILURE,
     }
+    let handoffs = Arc::new(network::Handoffs::default());
     let state = Arc::new(NetworkState {
+        handoffs: Arc::clone(&handoffs),
         replies: Arc::clone(&status),
         live,
         online_mode: properties.online_mode,
@@ -364,8 +389,9 @@ java.lang.IllegalArgumentException: {error}"));
         log::error(&format!("Failed to start the watchdog thread: {error}"));
     }
     drop(announce);
+    let _ = ready.send(Some(Arc::clone(&state)));
     let signalled = tokio::select! {
-        () = network::accept(listener, state) => None,
+        () = network::accept(&listener, state, first_id) => None,
         code = shutdown_requested() => Some(code),
         _ = game_finished => None,
     };
@@ -379,6 +405,9 @@ java.lang.IllegalArgumentException: {error}"));
     }
     if let Some(management) = management {
         management.stop();
+    }
+    if let Ok(Stop::Restart(handed)) = stop {
+        return restart_in_place(listener, &handoffs, handed).await;
     }
     let flush_deadline = Instant::now() + FLUSH_TIME;
     while open.load(Ordering::Relaxed) > 0 && Instant::now() < flush_deadline {
@@ -412,6 +441,48 @@ pub fn settings(config: &Config, properties: &ServerProperties, demo: bool) -> S
     }
 }
 
+const HANDOFF_WAIT: Duration = Duration::from_secs(10);
+
+/// Waits for the parked connections, then replaces this process with a fresh start of the server.
+async fn restart_in_place(listener: tokio::net::TcpListener, handoffs: &network::Handoffs, handed: usize) -> ExitCode {
+    let deadline = tokio::time::Instant::now() + HANDOFF_WAIT;
+    loop {
+        let parked = handoffs.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len();
+        if parked >= handed {
+            break;
+        }
+        if tokio::time::timeout_at(deadline, handoffs.arrived.notified()).await.is_err() {
+            log::warn(&format!("Only {parked} of {handed} player(s) acknowledged the restart; the rest will have to rejoin"));
+            break;
+        }
+    }
+    let parked = std::mem::take(&mut *handoffs.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let listener = match listener.into_std() {
+        Ok(listener) => listener,
+        Err(error) => {
+            log::error(&format!("Could not restart: {error}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    log::info("Restarting");
+    let error = crate::restart::replace_process(listener, parked);
+    log::error(&format!("Could not restart in place: {error}"));
+    ExitCode::FAILURE
+}
+
+#[cfg(unix)]
+async fn restart_on_signal(events: EventSender) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let Ok(mut signals) = signal(SignalKind::user_defined2()) else {
+        return;
+    };
+    while signals.recv().await.is_some() {
+        if events.send(Event::Restart).is_err() {
+            return;
+        }
+    }
+}
+
 fn read_console(events: &EventSender) {
     let mut input = io::stdin().lock();
     let mut line = Vec::new();
@@ -428,7 +499,16 @@ fn read_console(events: &EventSender) {
                 }
                 for part in line.split(|&byte| byte == CARRIAGE_RETURN) {
                     let text = String::from_utf8_lossy(part).into_owned();
-                    if events.send(Event::Console(text)).is_err() {
+                    let event = if text.trim() == "restart" && cfg!(unix) {
+                        Event::Restart
+                    } else {
+                        if text.trim() == "restart" {
+                            log::warn("Kickless restarts need Linux or macOS; use stop and start the server again");
+                            continue;
+                        }
+                        Event::Console(text)
+                    };
+                    if events.send(event).is_err() {
                         return;
                     }
                 }

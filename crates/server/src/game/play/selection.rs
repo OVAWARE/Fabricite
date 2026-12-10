@@ -195,3 +195,40 @@ impl PlayListener {
         self.advancements.criterion_done(id, criterion)
     }
 }
+
+impl PlayListener {
+    /// The client settings it sent when it joined, which a client does not send again after reconfiguring.
+    pub fn client_information(&self) -> &calcite_protocol::configuration::ClientInformation {
+        &self.information
+    }
+
+    /// Health as converted mods read it through `LivingEntity.getHealth`.
+    pub fn current_health(&self) -> f32 {
+        self.entity_data.health()
+    }
+
+    /// Health a converted mod set, clamped to the player's maximum as `setHealth` does; the next tick sends it.
+    pub fn set_health_from_mods(&mut self, health: f32) {
+        self.set_health(health);
+    }
+
+    /// Food values a converted mod set; the next tick sends them.
+    pub fn set_food_from_mods(&mut self, level: Option<i32>, saturation: Option<f32>, exhaustion: Option<f32>) {
+        self.food.set_for_mods(level, saturation, exhaustion);
+    }
+
+    /// The player's food level, saturation and exhaustion, for converted mods.
+    pub fn food_for_mods(&self) -> (i32, f32, f32) {
+        (self.food.level(), self.food.saturation(), self.food.exhaustion())
+    }
+
+    /// The player's maximum health (the max_health attribute), for converted mods.
+    pub fn maximum_health(&self) -> f32 {
+        self.max_health()
+    }
+
+    /// How many of an item (such as `minecraft:diamond`) the player carries, for converted mods.
+    pub fn count_of(&self, item: &str) -> i32 {
+        self.inventory.container_stacks().iter().filter(|stack| super::breaking::item_name(stack.item) == item).map(|stack| stack.count).sum()
+    }
+}

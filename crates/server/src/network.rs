@@ -30,7 +30,15 @@ impl LiveFlags {
     }
 }
 
+/// Connections parked for a kickless restart, collected by the main thread.
+#[derive(Default)]
+pub struct Handoffs {
+    pub parked: std::sync::Mutex<Vec<(crate::restart::Parcel, std::net::TcpStream)>>,
+    pub arrived: tokio::sync::Notify,
+}
+
 pub struct NetworkState {
+    pub handoffs: Arc<Handoffs>,
     pub replies: Arc<StatusBoard>,
     pub live: Arc<LiveFlags>,
     pub online_mode: bool,
@@ -46,8 +54,8 @@ pub struct NetworkState {
     pub notifier: crate::management::Notifier,
 }
 
-pub async fn accept(listener: TcpListener, state: Arc<NetworkState>) {
-    let mut next_id = 0;
+pub async fn accept(listener: &TcpListener, state: Arc<NetworkState>, first_id: crate::messages::ConnectionId) {
+    let mut next_id = first_id;
     loop {
         match listener.accept().await {
             Ok((stream, address)) => {

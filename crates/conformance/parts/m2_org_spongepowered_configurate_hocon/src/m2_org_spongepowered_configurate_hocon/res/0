@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "org_spongepowered_configurate-hocon",
+  "version": "4.1.2",
+  "name": "configurate-hocon",
+  "custom": {
+    "fabric-loom:generated": true
+  }
+}

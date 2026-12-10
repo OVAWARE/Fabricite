@@ -52,6 +52,7 @@ mod enchanted_particle;
 mod enchanted_world;
 mod mace;
 mod events;
+mod converted_mods;
 mod end_travel;
 mod dragon_breath;
 mod dragon_fight;
@@ -224,6 +225,8 @@ enum Listener {
 }
 
 struct Peer {
+    /// Carried over from before a kickless restart.
+    resumed: bool,
     address: SocketAddr,
     transferred: bool,
     commands: Outbox,
@@ -265,6 +268,9 @@ pub struct Game {
     latency_broadcast_in: u32,
     ticks_until_autosave: i32,
     stopping: bool,
+    /// Stopping to restart in place, handing players over instead of disconnecting them.
+    restarting: bool,
+    handed_off: usize,
     no_save: bool,
     console_input: Vec<(String, CommandSource)>,
     command_output: command_blocks::CommandOutput,
@@ -291,12 +297,15 @@ pub struct Game {
     brush_dispenser_failed: bool,
     tnt_dispenser_failed: bool,
     usage: Option<crate::usage_stats::UsageStats>,
+    converted_mods: converted_mods::ConvertedMods,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     Clean,
     Failed,
+    /// Stopped for a kickless restart, with this many connections handed over.
+    Restart(usize),
 }
 
 impl Game {
@@ -337,6 +346,8 @@ impl Game {
             profiler: profiler::Profiler::from_environment(),
             latency_broadcast_in: 0,
             stopping: false,
+            restarting: false,
+            handed_off: 0,
             no_save: false,
             console_input: Vec::new(),
             command_output: command_blocks::CommandOutput::default(),
@@ -363,6 +374,7 @@ impl Game {
             brush_dispenser_failed: false,
             tnt_dispenser_failed: false,
             usage: crate::usage_stats::UsageStats::start(),
+            converted_mods: converted_mods::ConvertedMods::load(),
         };
         game.shared.world.rules.set_features(&game.packs.features.names());
         let redstone_experiments = game.packs.features.intersects(packs::Features::from_names([crate::world::redstone::EXPERIMENT]).0);
@@ -387,6 +399,8 @@ impl Game {
             if let Some(error) = self.shared.icon_error.take() {
                 log::error(&error);
             }
+            self.start_converted_mods();
+            self.fire_mods(&calcite_modkit::GameEvent::ServerStarted);
             self.tick_loop();
         }));
         let mut relayed = None;
@@ -413,6 +427,9 @@ impl Game {
             return Stop::Failed;
         }
         self.exit_headless();
+        if self.restarting {
+            return Stop::Restart(self.handed_off);
+        }
         Stop::Clean
     }
 
@@ -515,7 +532,9 @@ impl Game {
             &mut self.shared,
         );
         drop(others);
-        self.send_system_message(&placed.joined);
+        if !self.peers.get(&id).is_some_and(|peer| peer.resumed) {
+            self.send_system_message(&placed.joined);
+        }
         for other in &in_game {
             send(&self.peers[other].commands, placed.own_info.clone());
         }
@@ -554,6 +573,13 @@ impl Game {
         self.load_pearls(&mut saved);
         self.load_parent_vehicle(id, &mut saved);
         entities::report_problems(SPAWN_LOGGER, &tree);
+        if let Some(uuid) = self.player(id).map(PlayListener::uuid) {
+            let this = self.player_value(id);
+            let player_arg = this.clone();
+            self.mixin_site(("net/minecraft/server/players/PlayerList", "placeNewPlayer", "(Lnet/minecraft/network/Connection;Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/server/network/CommonListenerCookie;)V"), calcite_modkit::Point::Tail, &calcite_modkit::Value::null(), &mut [calcite_modkit::Value::null(), player_arg, calcite_modkit::Value::null()], None);
+            let _ = this;
+            self.fire_mods(&calcite_modkit::GameEvent::Join(uuid));
+        }
     }
 
     fn send_system_chat(&self, id: ConnectionId, chat: &SystemChat) {

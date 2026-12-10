@@ -84,6 +84,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
+name = "ar_archive_writer"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec"
+dependencies = [
+ "object 0.39.1",
+]
+
+[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -137,7 +146,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "miniz_oxide 0.9.1",
- "object",
+ "object 0.40.0",
  "rustc-demangle",
  "windows-link",
 ]
@@ -352,6 +361,159 @@ dependencies = [
 ]
 
 [[package]]
+name = "calcite-conformance"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m0-com-typesafe-config",
+ "calcite-conformance-m1-org-spongepowered-configurate-core",
+ "calcite-conformance-m10-library-commons-io",
+ "calcite-conformance-m11-library-fastutil",
+ "calcite-conformance-m12-library-jopt-simple",
+ "calcite-conformance-m13-library-commons-lang3",
+ "calcite-conformance-m14-library-joml",
+ "calcite-conformance-m15-library-server",
+ "calcite-conformance-m2-org-spongepowered-configurate-hocon",
+ "calcite-conformance-m3-io-leangen-geantyref-geantyref",
+ "calcite-conformance-m4-conformance",
+ "calcite-conformance-m5-library-gson",
+ "calcite-conformance-m6-library-failureaccess",
+ "calcite-conformance-m7-library-guava-33-6-0-jre",
+ "calcite-conformance-m8-library-brigadier",
+ "calcite-conformance-m9-library-datafixerupper",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m0-com-typesafe-config"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m1-org-spongepowered-configurate-core"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m3-io-leangen-geantyref-geantyref",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m10-library-commons-io"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m11-library-fastutil"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m12-library-jopt-simple"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m13-library-commons-lang3"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m14-library-joml"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m15-library-server"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m11-library-fastutil",
+ "calcite-conformance-m13-library-commons-lang3",
+ "calcite-conformance-m7-library-guava-33-6-0-jre",
+ "calcite-conformance-m8-library-brigadier",
+ "calcite-conformance-m9-library-datafixerupper",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m2-org-spongepowered-configurate-hocon"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m0-com-typesafe-config",
+ "calcite-conformance-m1-org-spongepowered-configurate-core",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m3-io-leangen-geantyref-geantyref"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m4-conformance"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m0-com-typesafe-config",
+ "calcite-conformance-m1-org-spongepowered-configurate-core",
+ "calcite-conformance-m15-library-server",
+ "calcite-conformance-m2-org-spongepowered-configurate-hocon",
+ "calcite-conformance-m3-io-leangen-geantyref-geantyref",
+ "calcite-conformance-m5-library-gson",
+ "calcite-conformance-m9-library-datafixerupper",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m5-library-gson"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m6-library-failureaccess"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m7-library-guava-33-6-0-jre"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m8-library-brigadier"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-conformance-m9-library-datafixerupper"
+version = "0.1.0"
+dependencies = [
+ "calcite-conformance-m11-library-fastutil",
+ "calcite-conformance-m5-library-gson",
+ "calcite-conformance-m7-library-guava-33-6-0-jre",
+ "calcite-modkit",
+]
+
+[[package]]
 name = "calcite-console"
 version = "0.1.0"
 dependencies = [
@@ -480,6 +642,370 @@ dependencies = [
 ]
 
 [[package]]
+name = "calcite-modbench"
+version = "0.1.0"
+dependencies = [
+ "calcite-modbench-part0",
+ "calcite-modbench-part1",
+ "calcite-modbench-part2",
+ "calcite-modbench-part3",
+ "calcite-modbench-part4",
+ "calcite-modbench-part5",
+ "calcite-modbench-part6",
+ "calcite-modbench-part7",
+ "calcite-modbench-part8",
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part0"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part1"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part2"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part3"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part4"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part5"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part6"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part7"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modbench-part8"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-modkit"
+version = "0.1.0"
+dependencies = [
+ "calcite-java",
+ "calcite-nbt",
+ "fancy-regex",
+ "flate2",
+ "serde_json",
+ "stacker",
+]
+
+[[package]]
+name = "calcite-modport"
+version = "0.1.0"
+dependencies = [
+ "calcite-gamefiles",
+ "calcite-modkit",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "calcite-modrun"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+ "calcite-mods",
+]
+
+[[package]]
+name = "calcite-mods"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+ "calcite-mods-part0",
+ "calcite-mods-part1",
+ "calcite-mods-part10",
+ "calcite-mods-part11",
+ "calcite-mods-part12",
+ "calcite-mods-part13",
+ "calcite-mods-part14",
+ "calcite-mods-part15",
+ "calcite-mods-part16",
+ "calcite-mods-part17",
+ "calcite-mods-part18",
+ "calcite-mods-part19",
+ "calcite-mods-part2",
+ "calcite-mods-part20",
+ "calcite-mods-part21",
+ "calcite-mods-part22",
+ "calcite-mods-part23",
+ "calcite-mods-part24",
+ "calcite-mods-part25",
+ "calcite-mods-part26",
+ "calcite-mods-part27",
+ "calcite-mods-part28",
+ "calcite-mods-part29",
+ "calcite-mods-part3",
+ "calcite-mods-part30",
+ "calcite-mods-part4",
+ "calcite-mods-part5",
+ "calcite-mods-part6",
+ "calcite-mods-part7",
+ "calcite-mods-part8",
+ "calcite-mods-part9",
+]
+
+[[package]]
+name = "calcite-mods-part0"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part1"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part10"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part11"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part12"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part13"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part14"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part15"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part16"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part17"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part18"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part19"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part2"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part20"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part21"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part22"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part23"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part24"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part25"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part26"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part27"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part28"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part29"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part3"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part30"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part4"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part5"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part6"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part7"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part8"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
+name = "calcite-mods-part9"
+version = "0.1.0"
+dependencies = [
+ "calcite-modkit",
+]
+
+[[package]]
 name = "calcite-nbt"
 version = "0.1.0"
 dependencies = [
@@ -600,6 +1126,8 @@ dependencies = [
  "calcite-loot",
  "calcite-mark",
  "calcite-math",
+ "calcite-modkit",
+ "calcite-mods",
  "calcite-nbt",
  "calcite-parity",
  "calcite-pathfinding",
@@ -2481,6 +3009,15 @@ dependencies = [
 
 [[package]]
 name = "object"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
@@ -2703,6 +3240,16 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
+
+[[package]]
+name = "psm"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622"
+dependencies = [
+ "ar_archive_writer",
+ "cc",
+]
 
 [[package]]
 name = "pxfm"
@@ -3280,6 +3827,19 @@ checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "stacker"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "psm",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

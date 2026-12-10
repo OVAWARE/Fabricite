@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "io_leangen_geantyref_geantyref",
+  "version": "1.3.11",
+  "name": "geantyref",
+  "custom": {
+    "fabric-loom:generated": true
+  }
+}
