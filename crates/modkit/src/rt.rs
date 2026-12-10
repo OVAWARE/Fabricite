@@ -1266,8 +1266,27 @@ impl<'a> Rt<'a> {
 
     pub fn strings_equal(left: &Ref, right: &Ref) -> bool {
         match (left, right) {
-            (Some(left), Some(right)) => left.same(right),
+            (Some(left), Some(right)) => left.same(right) || Self::cached_box_equal(left, right),
             (None, None) => true,
+            _ => false,
+        }
+    }
+
+    /// Boxes Java hands out from its caches (`Integer.valueOf` from -128 to 127, both `Boolean`s, ...) are the same
+    /// object whenever their values are equal, and vanilla relies on it (`state.getValue(AGE) == defaultAge` in
+    /// `Block.getShapeForEachState`). The runtime boxes afresh each time, so `==` compares those by value.
+    fn cached_box_equal(left: &Obj, right: &Obj) -> bool {
+        use crate::value::Boxed;
+        let cached = |boxed: &Boxed| match *boxed {
+            Boxed::Int(value) => (-128..=127).contains(&value),
+            Boxed::Long(value) => (-128..=127).contains(&value),
+            Boxed::Short(value) => (-128..=127).contains(&value),
+            Boxed::Char(value) => value <= 127,
+            Boxed::Byte(_) | Boxed::Bool(_) => true,
+            Boxed::Float(_) | Boxed::Double(_) => false,
+        };
+        match (&*left.borrow(), &*right.borrow()) {
+            (Kind::Boxed(a), Kind::Boxed(b)) => a == b && cached(a),
             _ => false,
         }
     }

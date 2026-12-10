@@ -450,7 +450,7 @@ impl fmt::Debug for Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Boxed {
     Int(i32),
     Long(i64),

@@ -71,6 +71,7 @@ pub const VANILLA_PACKAGES: &[&str] = &[
     "net/minecraft/world/entity/npc/villager/VillagerProfession",
     "net/minecraft/world/entity/npc/villager/VillagerData",
     "net/minecraft/world/entity/HumanoidArm",
+    "net/minecraft/world/level/biome/Biome$Precipitation",
     "net/minecraft/network/chat/ResolutionContext",
     "net/minecraft/world/entity/EntityTypeIds",
     "net/minecraft/world/entity/EntityDimensions",
