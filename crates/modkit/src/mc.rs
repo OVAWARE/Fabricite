@@ -2030,6 +2030,8 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
 
 fn loader_method(owner: &str, name: &str) -> Option<Native> {
     let native: Native = match (owner, name) {
+        // A fresh seed for `RandomSource.create()` and friends: vanilla mixes a counter with the clock.
+        ("net/minecraft/world/level/levelgen/RandomSupport", "generateUniqueSeed") => |rt, _, _| Ok(Value::J((rt.next_random() * 9_007_199_254_740_992.0) as i64 ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos() as i64))),
         ("net/fabricmc/loader/api/FabricLoader", "getInstance") => |_, _, _| Ok(value(Mc::MinecraftValue("FabricLoader"))),
         ("net/fabricmc/loader/api/FabricLoader", "isModLoaded") => |rt, _, args| {
             let id = arg_str(args, 1).unwrap_or_default();
