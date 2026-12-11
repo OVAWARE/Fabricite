@@ -99,6 +99,9 @@ pub enum Mc {
     /// A codec Calcite implements itself (`ComponentSerialization.CODEC`), or a game codec it has no model of.
     Codec(&'static str),
     MinecraftValue(&'static str),
+    /// A data-driven registry the converted game does not load, as the stand-in provider (`STAND_IN_REGISTRIES`)
+    /// answers it: every entry a stand-alone holder, every tag empty. Used to bind items' default components.
+    StandInRegistry(String),
 }
 
 impl fmt::Debug for Mc {
@@ -293,6 +296,7 @@ impl Mc {
             Mc::BlockEntity => "net/minecraft/world/level/block/entity/BlockEntity",
             Mc::DamageSource(_) => "net/minecraft/world/damagesource/DamageSource",
             Mc::MinecraftValue(_) => "java/lang/Object",
+            Mc::StandInRegistry(_) => "net/minecraft/core/HolderLookup$RegistryLookup",
             Mc::ModMetadata(_) => "net/fabricmc/loader/api/metadata/ModMetadata",
             Mc::Version(_) => "net/fabricmc/loader/api/Version",
         }
@@ -311,6 +315,7 @@ impl Mc {
             Mc::BlockPos(_) => family == Family::BlockPos,
             Mc::GameEvent(event) => class.ends_with(event.key.rsplit(':').next().unwrap_or_default()) || class.contains("Event"),
             Mc::Callback { value, .. } => class.ends_with(if value.is_some() { "CallbackInfoReturnable" } else { "CallbackInfo" }) || class.ends_with("CallbackInfo"),
+            Mc::StandInRegistry(_) => STAND_IN_INTERFACES.contains(&class),
             _ => self.class() == class,
         }
     }
@@ -528,6 +533,11 @@ fn block_id(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
         other => Err(rt.throwable("java/lang/ClassCastException", Some(format!("{} is not a block or item", other.text())))),
     }
 }
+
+/// The provider whose data-driven registries are stand-ins (`Mc::StandInRegistry`), and the interfaces a stand-in
+/// registry is.
+pub const STAND_IN_REGISTRIES: &str = "StandInRegistries";
+const STAND_IN_INTERFACES: [&str; 4] = ["net/minecraft/core/HolderLookup$RegistryLookup", "net/minecraft/core/HolderLookup", "net/minecraft/core/HolderGetter", "net/minecraft/core/HolderOwner"];
 
 /// The registry of dimensions, and the registry of registries (whose keys name the registries).
 const DIMENSION: &str = "minecraft:dimension";
@@ -2741,10 +2751,43 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
         // (biomes, structures, template pools, ...) are Calcite's own and not open to mods yet, so they are absent.
         ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider", "lookup") => |rt, _, args| {
             let registries = rt.get_static("net/minecraft/core/registries/BuiltInRegistries", "REGISTRY", "Lnet/minecraft/core/Registry;")?;
-            if !registries.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Instance { .. })) {
-                return Ok(Value::of(Obj::new(Kind::Optional(None))));
+            let found = if registries.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Instance { .. })) {
+                rt.invoke(Call::Interface, "net/minecraft/core/Registry", "getOptional", "(Lnet/minecraft/resources/ResourceKey;)Ljava/util/Optional;", &[registries, args[1].clone()])?
+            } else {
+                Value::of(Obj::new(Kind::Optional(None)))
+            };
+            let absent = found.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Optional(None)));
+            if absent && matches!(this(rt, args)?, Mc::MinecraftValue(STAND_IN_REGISTRIES)) {
+                return Ok(Value::of(Obj::new(Kind::Optional(Some(Obj::new(Kind::Mc(Mc::StandInRegistry(key_id(&args[1])))))))));
             }
-            rt.invoke(Call::Interface, "net/minecraft/core/Registry", "getOptional", "(Lnet/minecraft/resources/ResourceKey;)Ljava/util/Optional;", &[registries, args[1].clone()])
+            Ok(found)
+        },
+        // A stand-in for a data-driven registry (`Mc::StandInRegistry`).
+        ("net/minecraft/core/HolderGetter" | "net/minecraft/core/HolderLookup" | "net/minecraft/core/HolderLookup$RegistryLookup", "get" | "getOrThrow") => |rt, descriptor, args| {
+            if !matches!(this(rt, args)?, Mc::StandInRegistry(_)) {
+                return Err(rt.unsupported("a registry lookup Calcite does not model"));
+            }
+            let made = if descriptor.starts_with("(Lnet/minecraft/tags/TagKey;") {
+                rt.invoke(Call::Static, "net/minecraft/core/HolderSet", "emptyNamed", "(Lnet/minecraft/core/HolderOwner;Lnet/minecraft/tags/TagKey;)Lnet/minecraft/core/HolderSet$Named;", &[args[0].clone(), args[1].clone()])?
+            } else {
+                rt.invoke(Call::Static, "net/minecraft/core/Holder$Reference", "createStandAlone", "(Lnet/minecraft/core/HolderOwner;Lnet/minecraft/resources/ResourceKey;)Lnet/minecraft/core/Holder$Reference;", &[args[0].clone(), args[1].clone()])?
+            };
+            if descriptor.ends_with(")Ljava/util/Optional;") {
+                return Ok(Value::of(Obj::new(Kind::Optional(made.r()))));
+            }
+            Ok(made)
+        },
+        ("net/minecraft/core/HolderLookup" | "net/minecraft/core/HolderLookup$RegistryLookup", "listElements" | "listTags" | "listElementIds" | "listTagIds") => |rt, _, args| match this(rt, args)? {
+            Mc::StandInRegistry(_) => Ok(Value::of(Obj::new(Kind::Stream(Vec::new())))),
+            _ => Err(rt.unsupported("a registry lookup Calcite does not model")),
+        },
+        ("net/minecraft/core/HolderLookup$RegistryLookup", "key") => |rt, _, args| match this(rt, args)? {
+            Mc::StandInRegistry(registry) => Ok(value(Mc::ResourceKey(registry, ROOT.to_owned()))),
+            _ => Err(rt.unsupported("a registry lookup Calcite does not model")),
+        },
+        ("net/minecraft/core/HolderLookup$RegistryLookup", "registryLifecycle") => |rt, _, _| rt.invoke(Call::Static, "com/mojang/serialization/Lifecycle", "stable", "()Lcom/mojang/serialization/Lifecycle;", &[]),
+        ("net/minecraft/core/HolderOwner" | "net/minecraft/core/HolderGetter" | "net/minecraft/core/HolderLookup" | "net/minecraft/core/HolderLookup$RegistryLookup", "canSerialize") => |rt, _, args| {
+            Ok(boolean(matches!((this(rt, args)?, handle(rt, args, 1)?), (Mc::StandInRegistry(left), Mc::StandInRegistry(right)) if left == right)))
         },
         ("net/minecraft/core/RegistryAccess", "fromRegistryOfRegistries") => |_, _, _| Ok(value(Mc::MinecraftValue("RegistryAccess"))),
         ("net/minecraft/resources/ResourceKey", "create") => |rt, _, args| {

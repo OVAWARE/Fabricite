@@ -1521,7 +1521,27 @@ impl<'a> Rt<'a> {
                 errors.push(format!("a registry could not be frozen: {text}"));
             }
         }
+        if let Err(thrown) = self.bind_default_components() {
+            errors.push(format!("the default components of items could not be bound: {}", self.describe(&thrown)));
+        }
         errors
+    }
+
+    /// Binds the default components of the game's and the mods' items (and other holders with components), as the
+    /// game does once its registries load: `Item.components()` throws until then. The data-driven registries the
+    /// initializers refer to (damage type tags, say) are stand-ins, as the converted game does not load them.
+    fn bind_default_components(&mut self) -> JResult<()> {
+        const INITIALIZERS: &str = "net/minecraft/core/component/DataComponentInitializers";
+        if !self.state.classes.contains_key(INITIALIZERS) {
+            return Ok(());
+        }
+        let initializers = self.get_static("net/minecraft/core/registries/BuiltInRegistries", "DATA_COMPONENT_INITIALIZERS", "Lnet/minecraft/core/component/DataComponentInitializers;")?;
+        let provider = crate::mc::value(crate::mc::Mc::MinecraftValue(crate::mc::STAND_IN_REGISTRIES));
+        let pending = self.invoke(Call::Virtual, INITIALIZERS, "build", "(Lnet/minecraft/core/HolderLookup$Provider;)Ljava/util/List;", &[initializers, provider])?;
+        for each in crate::inherit::elements(self, &pending)? {
+            self.invoke(Call::Interface, "net/minecraft/core/component/DataComponentInitializers$PendingComponents", "apply", "()V", &[each])?;
+        }
+        Ok(())
     }
 
     /// Gives the states of blocks (or fluids) registered after vanilla's bootstrap their ids, in registry order, as

@@ -34,7 +34,7 @@ pub fn generate(
             }
             None => mod_items
                 .get(name)
-                .and_then(|report| report.get("components"))
+                .filter(|components| !components.is_null())
                 .unwrap_or_else(|| panic!("{name} is a mod item whose components the converted game could not write (see the build output)")),
         };
         let start = bytes.len();
