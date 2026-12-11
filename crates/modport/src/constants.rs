@@ -40,7 +40,8 @@ enum V {
     New(String),
     Vec3([f64; 3]),
     Id(String),
-    Key(String),
+    /// A resource key: its identifier and its registry's (empty where it was not folded).
+    Key(String, String),
 }
 
 struct Folder<'a> {
@@ -69,7 +70,7 @@ pub fn fold(natives: &[ClassFile], others: &[ClassFile]) -> String {
             let text = match value {
                 V::Vec3([x, y, z]) => format!("V\t{x:?}\t{y:?}\t{z:?}"),
                 V::Id(id) => format!("I\t{id}"),
-                V::Key(id) => format!("K\t{id}"),
+                V::Key(id, registry) => format!("K\t{id}\t{registry}"),
                 V::Int(number) => format!("N\t{number}"),
                 V::Num(number) => format!("D\t{number:?}"),
                 _ => continue,
@@ -162,7 +163,7 @@ impl<'a> Folder<'a> {
             self.run(class, init, Vec::new(), 0, Some((&mut puts, &mut assigned)));
         }
         let finals: HashSet<&str> = class.fields.iter().filter(|field| field.access & (STATIC | FINAL) == STATIC | FINAL).map(|field| field.name.as_str()).collect();
-        puts.retain(|field, value| finals.contains(field.as_str()) && matches!(value, V::Vec3(_) | V::Id(_) | V::Key(_) | V::Int(_) | V::Num(_)));
+        puts.retain(|field, value| finals.contains(field.as_str()) && matches!(value, V::Vec3(_) | V::Id(_) | V::Key(..) | V::Int(_) | V::Num(_)));
         self.running.remove(class.name.as_str());
         self.statics.insert(class.name.as_str(), puts);
     }
@@ -311,8 +312,14 @@ impl<'a> Folder<'a> {
             (IDENTIFIER, "withDefaultNamespace", [V::Str(path)]) => return V::Id(format!("minecraft:{path}")),
             (IDENTIFIER, "fromNamespaceAndPath", [V::Str(namespace), V::Str(path)]) => return V::Id(format!("{namespace}:{path}")),
             (IDENTIFIER, "parse", [V::Str(text)]) => return V::Id(identifier(text)),
-            (RESOURCE_KEY, "create", [_, V::Id(id)]) => return V::Key(id.clone()),
-            (RESOURCE_KEY, "createRegistryKey", [V::Id(id)]) => return V::Key(id.clone()),
+            (RESOURCE_KEY, "create", [registry, V::Id(id)]) => {
+                let registry = match registry {
+                    V::Key(registry, _) => registry.clone(),
+                    _ => String::new(),
+                };
+                return V::Key(id.clone(), registry);
+            }
+            (RESOURCE_KEY, "createRegistryKey", [V::Id(id)]) => return V::Key(id.clone(), "minecraft:root".to_owned()),
             (IDENTIFIER | RESOURCE_KEY, ..) => return V::Unknown,
             _ => {}
         }

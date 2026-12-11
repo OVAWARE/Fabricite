@@ -23,7 +23,8 @@ pub enum Mc {
     PacketListener(u128),
     PacketSender,
     Level(String),
-    ResourceKey(String),
+    /// A resource key: its identifier, then its registry's (empty where it is not known).
+    ResourceKey(String, String),
     Component(Text),
     Formatting(String),
     ItemStack { item: String, count: i32 },
@@ -110,8 +111,9 @@ impl PartialEq for Mc {
     fn eq(&self, other: &Mc) -> bool {
         match (self, other) {
             (Mc::Player(left), Mc::Player(right)) | (Mc::Inventory(left), Mc::Inventory(right)) | (Mc::GameProfile(left), Mc::GameProfile(right)) => left == right,
+            // Keys of different registries differ, as in Java; one whose registry was lost matches on its identifier.
+            (Mc::ResourceKey(left, left_registry), Mc::ResourceKey(right, right_registry)) => left == right && (left_registry == right_registry || left_registry.is_empty() || right_registry.is_empty()),
             (Mc::Level(left), Mc::Level(right))
-            | (Mc::ResourceKey(left), Mc::ResourceKey(right))
             | (Mc::Item(left), Mc::Item(right))
             | (Mc::Block(left), Mc::Block(right))
             | (Mc::BlockState(left), Mc::BlockState(right))
@@ -236,7 +238,7 @@ impl Mc {
             Mc::PacketListener(_) => "net/minecraft/server/network/ServerGamePacketListenerImpl",
             Mc::PacketSender => "net/fabricmc/fabric/api/networking/v1/PacketSender",
             Mc::Level(_) => "net/minecraft/server/level/ServerLevel",
-            Mc::ResourceKey(_) => "net/minecraft/resources/ResourceKey",
+            Mc::ResourceKey(..) => "net/minecraft/resources/ResourceKey",
             Mc::Component(_) => "net/minecraft/network/chat/MutableComponent",
             Mc::Style(_) | Mc::TextColor(_) | Mc::ClickEvent(_) | Mc::HoverEvent(_) | Mc::Contents(_) => crate::text::class_of(self).unwrap_or("java/lang/Object"),
             Mc::Codec(_) => "com/mojang/serialization/Codec",
@@ -326,7 +328,7 @@ impl Mc {
             Mc::BlockPos([x, y, z]) => format!("BlockPos{{x={x}, y={y}, z={z}}}"),
             Mc::Vec3([x, y, z]) => format!("({}, {}, {})", calcite_java::double_to_string(*x), calcite_java::double_to_string(*y), calcite_java::double_to_string(*z)),
             Mc::Level(dimension) => format!("ServerLevel[{dimension}]"),
-            Mc::ResourceKey(id) => format!("ResourceKey[minecraft:dimension / {id}]"),
+            Mc::ResourceKey(id, registry) => format!("ResourceKey[{} / {id}]", if registry.is_empty() { "minecraft:dimension" } else { registry }),
             Mc::ChatMessage(text) => text.clone(),
             Mc::Logger(name) => format!("Logger[{name}]"),
             Mc::Event(key) => key.clone(),
@@ -527,9 +529,22 @@ fn block_id(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
     }
 }
 
+/// The registry of dimensions, and the registry of registries (whose keys name the registries).
+const DIMENSION: &str = "minecraft:dimension";
+const ROOT: &str = "minecraft:root";
+
+/// The identifier of a resource key given as an argument (a registry's key, for `ResourceKey.create`); empty when
+/// it is not a key Calcite answers.
+fn key_id(key: &Value) -> String {
+    match key.r().and_then(|obj| obj.as_mc()) {
+        Some(Mc::ResourceKey(id, _)) => id,
+        _ => String::new(),
+    }
+}
+
 fn dimension_of(rt: &mut Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
     match handle(rt, args, index)? {
-        Mc::Level(dimension) | Mc::ResourceKey(dimension) => Ok(dimension),
+        Mc::Level(dimension) | Mc::ResourceKey(dimension, _) => Ok(dimension),
         Mc::Player(id) => Ok(rt.host.player_position(id).map_or_else(|| "minecraft:overworld".to_owned(), |(_, dimension)| dimension)),
         _ => Ok("minecraft:overworld".to_owned()),
     }
@@ -621,7 +636,8 @@ fn native_constant(rt: &mut Rt<'_>, class: &str, field: &str, descriptor: &str) 
                         _ => continue,
                     },
                     [_, _, "I", id] => NativeConstant::Handle(Mc::Identifier((*id).to_owned())),
-                    [_, _, "K", id] => NativeConstant::Handle(Mc::ResourceKey((*id).to_owned())),
+                    [_, _, "K", id] => NativeConstant::Handle(Mc::ResourceKey((*id).to_owned(), String::new())),
+                    [_, _, "K", id, registry] => NativeConstant::Handle(Mc::ResourceKey((*id).to_owned(), (*registry).to_owned())),
                     [_, _, "N", number] => match number.parse() {
                         Ok(number) => NativeConstant::Int(number),
                         Err(_) => continue,
@@ -784,19 +800,19 @@ pub fn static_value(class: &str, field: &str) -> Option<Value> {
         })),
         ("net/minecraft/world/phys/Vec3", "ZERO") => value(Mc::Vec3([0.0, 0.0, 0.0])),
         ("com/mojang/brigadier/context/StringRange", "EMPTY") => value(Mc::Range(0, 0)),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "DAY") => value(Mc::ResourceKey("minecraft:day".to_owned())),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "NOON") => value(Mc::ResourceKey("minecraft:noon".to_owned())),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "NIGHT") => value(Mc::ResourceKey("minecraft:night".to_owned())),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "MIDNIGHT") => value(Mc::ResourceKey("minecraft:midnight".to_owned())),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "WAKE_UP_FROM_SLEEP") => value(Mc::ResourceKey("minecraft:wake_up_from_sleep".to_owned())),
-        ("net/minecraft/world/clock/ClockTimeMarkers", "ROLL_VILLAGE_SIEGE") => value(Mc::ResourceKey("minecraft:roll_village_siege".to_owned())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "DAY") => value(Mc::ResourceKey("minecraft:day".to_owned(), String::new())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "NOON") => value(Mc::ResourceKey("minecraft:noon".to_owned(), String::new())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "NIGHT") => value(Mc::ResourceKey("minecraft:night".to_owned(), String::new())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "MIDNIGHT") => value(Mc::ResourceKey("minecraft:midnight".to_owned(), String::new())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "WAKE_UP_FROM_SLEEP") => value(Mc::ResourceKey("minecraft:wake_up_from_sleep".to_owned(), String::new())),
+        ("net/minecraft/world/clock/ClockTimeMarkers", "ROLL_VILLAGE_SIEGE") => value(Mc::ResourceKey("minecraft:roll_village_siege".to_owned(), String::new())),
         ("net/minecraft/world/phys/Vec3", "X_AXIS") => value(Mc::Vec3([1.0, 0.0, 0.0])),
         ("net/minecraft/world/phys/Vec3", "Y_AXIS") => value(Mc::Vec3([0.0, 1.0, 0.0])),
         ("net/minecraft/world/phys/Vec3", "Z_AXIS") => value(Mc::Vec3([0.0, 0.0, 1.0])),
         ("net/minecraft/world/item/ItemStack", "EMPTY") => value(Mc::ItemStack { item: "minecraft:air".to_owned(), count: 0 }),
-        ("net/minecraft/world/level/Level", "OVERWORLD") => value(Mc::ResourceKey("minecraft:overworld".to_owned())),
-        ("net/minecraft/world/level/Level", "NETHER") => value(Mc::ResourceKey("minecraft:the_nether".to_owned())),
-        ("net/minecraft/world/level/Level", "END") => value(Mc::ResourceKey("minecraft:the_end".to_owned())),
+        ("net/minecraft/world/level/Level", "OVERWORLD") => value(Mc::ResourceKey("minecraft:overworld".to_owned(), DIMENSION.to_owned())),
+        ("net/minecraft/world/level/Level", "NETHER") => value(Mc::ResourceKey("minecraft:the_nether".to_owned(), DIMENSION.to_owned())),
+        ("net/minecraft/world/level/Level", "END") => value(Mc::ResourceKey("minecraft:the_end".to_owned(), DIMENSION.to_owned())),
         ("net/minecraft/commands/Commands", "LEVEL_ALL") => value(Mc::Permission(0)),
         ("org/apache/logging/log4j/Level", level) => value(Mc::MinecraftValue(match level {
             "OFF" => "log4j.OFF",
@@ -1552,7 +1568,7 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
         // ---- levels ----
         (Family::Level, "getServer") => |_, _, _| Ok(value(Mc::Server)),
         (Family::Level, "isClientSide" | "isClientSide$") => |_, _, _| Ok(boolean(false)),
-        (Family::Level, "dimension") => |rt, _, args| Ok(value(Mc::ResourceKey(dimension_of(rt, args, 0)?))),
+        (Family::Level, "dimension") => |rt, _, args| Ok(value(Mc::ResourceKey(dimension_of(rt, args, 0)?, DIMENSION.to_owned()))),
         (Family::Level, "getBlockState") => |rt, _, args| {
             let dimension = dimension_of(rt, args, 0)?;
             let position = position_of(rt, args, 1)?;
@@ -1585,8 +1601,20 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
             Ok(jdk::new_list(found))
         },
         (Family::ResourceKey, "identifier" | "location") => |rt, _, args| match this(rt, args)? {
-            Mc::ResourceKey(id) => Ok(value(Mc::Identifier(id))),
+            Mc::ResourceKey(id, _) => Ok(value(Mc::Identifier(id))),
             _ => Ok(Value::null()),
+        },
+        (Family::ResourceKey, "registry") => |rt, _, args| match this(rt, args)? {
+            Mc::ResourceKey(_, registry) => Ok(value(Mc::Identifier(registry))),
+            _ => Ok(Value::null()),
+        },
+        (Family::ResourceKey, "registryKey") => |rt, _, args| match this(rt, args)? {
+            Mc::ResourceKey(_, registry) => Ok(value(Mc::ResourceKey(registry, ROOT.to_owned()))),
+            _ => Ok(Value::null()),
+        },
+        (Family::ResourceKey, "isFor") => |rt, _, args| match (this(rt, args)?, handle(rt, args, 1)?) {
+            (Mc::ResourceKey(_, registry), Mc::ResourceKey(other, _)) => Ok(boolean(registry == other)),
+            _ => Ok(boolean(false)),
         },
         (Family::ResourceKey, "equals") => |rt, _, args| jdk::equals(rt, &args[0], &args[1]).map(boolean),
 
@@ -1677,7 +1705,7 @@ fn minecraft(owner: &str, name: &str, descriptor: &str) -> Option<Native> {
             Ok(crate::io::path_value(std::path::Path::new(&level).join(resource)))
         },
         (Family::Server, "getAllLevels") => |rt, _, _| Ok(jdk::new_list(rt.host.server_info().dimensions.into_iter().map(|dimension| value(Mc::Level(dimension))).collect())),
-        (Family::Server, "levelKeys") => |rt, _, _| Ok(Value::of(Obj::new(Kind::Set(rt.host.server_info().dimensions.into_iter().map(|dimension| value(Mc::ResourceKey(dimension))).collect())))),
+        (Family::Server, "levelKeys") => |rt, _, _| Ok(Value::of(Obj::new(Kind::Set(rt.host.server_info().dimensions.into_iter().map(|dimension| value(Mc::ResourceKey(dimension, DIMENSION.to_owned()))).collect())))),
         (Family::Server, "getDefaultGameType" | "getForcedGameType") => |rt, _, _| {
             let mode = rt.host.server_info().game_mode;
             game_type(rt, &mode)
@@ -2524,7 +2552,7 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
             _ => Err(rt.unsupported("Holder.value for this holder")),
         },
         ("net/minecraft/core/Holder" | "net/minecraft/core/Holder$Reference", "unwrapKey") => |rt, _, args| match this(rt, args)? {
-            Mc::Clock(clock) => Ok(Value::of(Obj::new(Kind::Optional(Some(Obj::new(Kind::Mc(Mc::ResourceKey(clock)))))))),
+            Mc::Clock(clock) => Ok(Value::of(Obj::new(Kind::Optional(Some(Obj::new(Kind::Mc(Mc::ResourceKey(clock, String::new())))))))),
             _ => Err(rt.unsupported("Holder.unwrapKey for this holder")),
         },
         ("net/minecraft/server/MinecraftServer", "clockManager") => |_, _, _| Ok(value(Mc::MinecraftValue("ServerClockManager"))),
@@ -2721,11 +2749,11 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
         ("net/minecraft/core/RegistryAccess", "fromRegistryOfRegistries") => |_, _, _| Ok(value(Mc::MinecraftValue("RegistryAccess"))),
         ("net/minecraft/resources/ResourceKey", "create") => |rt, _, args| {
             let id = args.get(1).and_then(Value::r).map(|obj| jdk::text_of(rt, &obj)).unwrap_or_default();
-            Ok(value(Mc::ResourceKey(id)))
+            Ok(value(Mc::ResourceKey(id, key_id(&args[0]))))
         },
         // A key in another registry named after this one: the same identifier, its path suffixed or rewritten.
         ("net/minecraft/resources/ResourceKey", "dependent") => |rt, descriptor, args| {
-            let Mc::ResourceKey(id) = this(rt, args)? else {
+            let Mc::ResourceKey(id, _) = this(rt, args)? else {
                 return Err(rt.null_pointer());
             };
             let (namespace, path) = id.split_once(':').map_or(("minecraft".to_owned(), id.clone()), |(namespace, path)| (namespace.to_owned(), path.to_owned()));
@@ -2736,11 +2764,11 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
                 let rewritten = rt.call_functional(&operator, "apply", "(Ljava/lang/Object;)Ljava/lang/Object;", &[string(path)])?;
                 rewritten.r().map(|obj| jdk::text_of(rt, &obj)).unwrap_or_default()
             };
-            Ok(value(Mc::ResourceKey(format!("{namespace}:{path}"))))
+            Ok(value(Mc::ResourceKey(format!("{namespace}:{path}"), key_id(&args[1]))))
         },
         ("net/minecraft/resources/ResourceKey", "createRegistryKey") => |rt, _, args| {
             let id = args.first().and_then(Value::r).map(|obj| jdk::text_of(rt, &obj)).unwrap_or_default();
-            Ok(value(Mc::ResourceKey(id)))
+            Ok(value(Mc::ResourceKey(id, ROOT.to_owned())))
         },
         ("net/fabricmc/loader/api/Version", "getFriendlyString" | "toString") => |rt, _, args| match this(rt, args)? {
             Mc::Version(version) => Ok(string(version)),
@@ -2844,7 +2872,7 @@ fn game_type_name(value: &Value) -> String {
 
 fn clock_of(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
     match handle(rt, args, index)? {
-        Mc::Clock(clock) | Mc::ResourceKey(clock) => Ok(clock),
+        Mc::Clock(clock) | Mc::ResourceKey(clock, _) => Ok(clock),
         _ => Err(rt.throwable("java/lang/IllegalArgumentException", Some("not a world clock".to_owned()))),
     }
 }
@@ -2852,7 +2880,7 @@ fn clock_of(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
 /// The name a handle stands for: an identifier or a resource key.
 fn handle_text(rt: &Rt<'_>, args: &[Value], index: usize) -> JResult<String> {
     match handle(rt, args, index)? {
-        Mc::ResourceKey(name) | Mc::Identifier(name) => Ok(name),
+        Mc::ResourceKey(name, _) | Mc::Identifier(name) => Ok(name),
         _ => Err(rt.throwable("java/lang/IllegalArgumentException", Some("not a resource key".to_owned()))),
     }
 }
@@ -2890,7 +2918,7 @@ fn vec_axis(rt: &Rt<'_>, args: &[Value], axis: usize) -> JResult<Value> {
 
 fn identifier_part(rt: &Rt<'_>, args: &[Value], part: usize) -> JResult<String> {
     match this(rt, args)? {
-        Mc::Identifier(id) | Mc::Item(id) | Mc::Block(id) | Mc::ResourceKey(id) => Ok(id.split(':').nth(part).unwrap_or_default().to_owned()),
+        Mc::Identifier(id) | Mc::Item(id) | Mc::Block(id) | Mc::ResourceKey(id, _) => Ok(id.split(':').nth(part).unwrap_or_default().to_owned()),
         _ => Ok(String::new()),
     }
 }

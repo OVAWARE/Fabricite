@@ -73,7 +73,7 @@ fn to_json(rt: &mut Rt<'_>, shape: Shape, value: &Value) -> JResult<Option<Json>
             })
         }
         Shape::Identifier | Shape::ResourceKey => match handle {
-            Some(Mc::Identifier(id) | Mc::ResourceKey(id) | Mc::Item(id) | Mc::Block(id)) => Some(Json::String(id)),
+            Some(Mc::Identifier(id) | Mc::ResourceKey(id, _) | Mc::Item(id) | Mc::Block(id)) => Some(Json::String(id)),
             _ => value.r().map(|obj| Json::String(crate::jdk::text_of(rt, &obj))),
         },
         Shape::UuidInts | Shape::UuidString => {
@@ -112,7 +112,7 @@ fn from_json(shape: Shape, json: &Json) -> Option<Value> {
         }
         Shape::ResourceKey => {
             let id = json.as_str()?;
-            mc::value(Mc::ResourceKey(if id.contains(':') { id.to_owned() } else { format!("minecraft:{id}") }))
+            mc::value(Mc::ResourceKey(if id.contains(':') { id.to_owned() } else { format!("minecraft:{id}") }, String::new()))
         }
         Shape::UuidInts => {
             let parts = ints(4)?;
