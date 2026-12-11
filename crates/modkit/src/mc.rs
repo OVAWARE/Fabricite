@@ -2749,7 +2749,7 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
         },
         // The server's registries: the game's built-in ones are the converted BuiltInRegistries; the data-driven ones
         // (biomes, structures, template pools, ...) are Calcite's own and not open to mods yet, so they are absent.
-        ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider", "lookup") => |rt, _, args| {
+        ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider" | "net/minecraft/core/HolderGetter$Provider", "lookup") => |rt, _, args| {
             let registries = rt.get_static("net/minecraft/core/registries/BuiltInRegistries", "REGISTRY", "Lnet/minecraft/core/Registry;")?;
             let found = if registries.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Instance { .. })) {
                 rt.invoke(Call::Interface, "net/minecraft/core/Registry", "getOptional", "(Lnet/minecraft/resources/ResourceKey;)Ljava/util/Optional;", &[registries, args[1].clone()])?
@@ -2763,7 +2763,7 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
             Ok(found)
         },
         // The registries the provider has: the built-in ones (the stand-ins are made as they are asked for).
-        ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider", "listRegistryKeys") => |rt, _, _| {
+        ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider" | "net/minecraft/core/HolderGetter$Provider", "listRegistryKeys") => |rt, _, _| {
             let registries = rt.get_static("net/minecraft/core/registries/BuiltInRegistries", "REGISTRY", "Lnet/minecraft/core/Registry;")?;
             if !registries.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Instance { .. })) {
                 return Ok(Value::of(Obj::new(Kind::Stream(Vec::new()))));

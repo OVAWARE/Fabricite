@@ -3658,6 +3658,7 @@ fn collections_method(name: &str) -> Option<Native> {
         "emptyList" => |_, _, _| Ok(new_list(Vec::new())),
         "emptyMap" => |_, _, _| Ok(Value::of(Obj::new(Kind::Map(JMap::new())))),
         "emptySet" => |_, _, _| Ok(Value::of(Obj::new(Kind::Set(Vec::new())))),
+        "emptyIterator" | "emptyListIterator" => |_, _, _| Ok(Value::of(Obj::new(Kind::Iter { items: Vec::new(), at: 0, source: None, removed: 0 }))),
         "singletonList" => |_, _, args| Ok(new_list(vec![args[0].clone()])),
         "sort" => |rt, _, args| {
             let (obj, mut items) = list_items(rt, args)?;
