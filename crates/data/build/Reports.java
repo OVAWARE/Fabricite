@@ -37,7 +37,7 @@ public class Reports {
      * with the built-in registries only: an item whose components need a data-driven registry is written as null.
      */
     static String modItemComponents() {
-        net.minecraft.core.HolderLookup.Provider lookup = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        net.minecraft.core.HolderLookup.Provider lookup = lenientLookup();
         com.mojang.serialization.DynamicOps<com.google.gson.JsonElement> ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         java.util.Map<Identifier, net.minecraft.core.component.DataComponentMap> built = new java.util.HashMap<>();
         boolean[] initialized = {false};
@@ -99,6 +99,72 @@ public class Reports {
             } catch (RuntimeException failure) {
                 System.err.println("Reports: " + registry.key().identifier() + " could not be frozen: " + failure.getMessage());
             }
+        }
+    }
+
+    /**
+     * The built-in registries, plus a stand-in for each data-driven one (damage types, enchantments, ...), which
+     * the converted game does not load: it answers any entry with a stand-alone holder and any tag as empty, so
+     * component initializers that refer to them (fire resistance's damage type tag, say) can run, and the
+     * references encode as their ids, as in the game's own report.
+     */
+    static net.minecraft.core.HolderLookup.Provider lenientLookup() {
+        net.minecraft.core.RegistryAccess.Frozen builtIn = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        java.util.Map<net.minecraft.resources.ResourceKey<?>, StandIn<?>> standIns = new java.util.HashMap<>();
+        return new net.minecraft.core.HolderLookup.Provider() {
+            @Override
+            public java.util.stream.Stream<net.minecraft.resources.ResourceKey<? extends Registry<?>>> listRegistryKeys() {
+                return builtIn.listRegistryKeys();
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> java.util.Optional<? extends net.minecraft.core.HolderLookup.RegistryLookup<T>> lookup(net.minecraft.resources.ResourceKey<? extends Registry<? extends T>> key) {
+                java.util.Optional<? extends net.minecraft.core.HolderLookup.RegistryLookup<T>> found = builtIn.lookup(key);
+                if (found.isPresent()) {
+                    return found;
+                }
+                return java.util.Optional.of((StandIn<T>) standIns.computeIfAbsent(key, StandIn::new));
+            }
+        };
+    }
+
+    static final class StandIn<T> implements net.minecraft.core.HolderLookup.RegistryLookup<T> {
+        final net.minecraft.resources.ResourceKey<? extends Registry<? extends T>> registry;
+
+        @SuppressWarnings("unchecked")
+        StandIn(net.minecraft.resources.ResourceKey<?> registry) {
+            this.registry = (net.minecraft.resources.ResourceKey<? extends Registry<? extends T>>) registry;
+        }
+
+        @Override
+        public net.minecraft.resources.ResourceKey<? extends Registry<? extends T>> key() {
+            return registry;
+        }
+
+        @Override
+        public com.mojang.serialization.Lifecycle registryLifecycle() {
+            return com.mojang.serialization.Lifecycle.stable();
+        }
+
+        @Override
+        public java.util.stream.Stream<net.minecraft.core.Holder.Reference<T>> listElements() {
+            return java.util.stream.Stream.empty();
+        }
+
+        @Override
+        public java.util.stream.Stream<net.minecraft.core.HolderSet.Named<T>> listTags() {
+            return java.util.stream.Stream.empty();
+        }
+
+        @Override
+        public java.util.Optional<net.minecraft.core.Holder.Reference<T>> get(net.minecraft.resources.ResourceKey<T> key) {
+            return java.util.Optional.of(net.minecraft.core.Holder.Reference.createStandAlone(this, key));
+        }
+
+        @Override
+        public java.util.Optional<net.minecraft.core.HolderSet.Named<T>> get(net.minecraft.tags.TagKey<T> tag) {
+            return java.util.Optional.of(net.minecraft.core.HolderSet.emptyNamed(this, tag));
         }
     }
 
