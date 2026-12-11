@@ -113,7 +113,12 @@ Calcite's per-state tables (shapes, light, sounds, physics, interactions, ...) a
   - Reference equality follows Java's box caches (`Rt::strings_equal`).
   - Accessors and invokers of mixins woven into converted classes have generated bodies.
   - `CALCITE_TRACE=1` traces converted `throw`s with their Java stack.
-- **State (FD + Fabric API):** every required extractor runs on the converted game (`scripts/modded-extract.py`). A full `scripts/mods.sh` server build has **not** completed yet.
+- **Mod block and fluid states are numbered** before the registries freeze (`Rt::number_late_states`), as Fabric API does: vanilla numbers only its own states in `Blocks.<clinit>`. With FD, its 2580 states take ids 35723–38302, after vanilla's.
+- **Mods' overrides of block hooks** take the rule of the vanilla class below them and are listed: `mod-hooks.txt` in the `calcite-data` and `calcite-worldgen` build output folders, and a cargo warning. These are what phase 2 has to run as mod code.
+- **Mod items' default components** come from `Reports.java` (`mod_item_components.json`), built with the game's component initializers. The converted game loads no data-driven registries, so a lookup with stand-ins answers them (`Reports.lenientLookup`). That was checked on the JVM against vanilla's report.
+- **Items' components are not bound at run time** in the converted game (`Item.components()` throws "Components not bound yet"). Mod code that reads them will fail until the runtime binds them after mod init, which needs the same stand-in lookup.
+- **Native resource keys keep their registry** (`Mc::ResourceKey(id, registry)`); before, an item key equalled the block key with the same id.
+- **State (FD + Fabric API):** every required extractor runs on the converted game (`scripts/modded-extract.py`). The full `scripts/mods.sh` server build is being worked through: each failure so far was a generator or extractor assuming vanilla-only content.
 
 Test an extraction without building the server (about 2 minutes, after `scripts/extractors.sh`, a conversion that includes `target/calcite-extractors.jar`, and a release build of `calcite-modrun`):
 
