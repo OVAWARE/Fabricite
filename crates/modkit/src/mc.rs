@@ -2762,6 +2762,15 @@ fn loader_method(owner: &str, name: &str) -> Option<Native> {
             }
             Ok(found)
         },
+        // The registries the provider has: the built-in ones (the stand-ins are made as they are asked for).
+        ("net/minecraft/core/RegistryAccess" | "net/minecraft/core/RegistryAccess$Frozen" | "net/minecraft/core/HolderLookup$Provider", "listRegistryKeys") => |rt, _, _| {
+            let registries = rt.get_static("net/minecraft/core/registries/BuiltInRegistries", "REGISTRY", "Lnet/minecraft/core/Registry;")?;
+            if !registries.r().is_some_and(|obj| matches!(&*obj.borrow(), Kind::Instance { .. })) {
+                return Ok(Value::of(Obj::new(Kind::Stream(Vec::new()))));
+            }
+            let keys = rt.invoke(Call::Interface, "net/minecraft/core/Registry", "registryKeySet", "()Ljava/util/Set;", &[registries])?;
+            Ok(Value::of(Obj::new(Kind::Stream(crate::inherit::elements(rt, &keys)?))))
+        },
         // A stand-in for a data-driven registry (`Mc::StandInRegistry`).
         ("net/minecraft/core/HolderGetter" | "net/minecraft/core/HolderLookup" | "net/minecraft/core/HolderLookup$RegistryLookup", "get" | "getOrThrow") => |rt, descriptor, args| {
             if !matches!(this(rt, args)?, Mc::StandInRegistry(_)) {
