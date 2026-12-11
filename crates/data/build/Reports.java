@@ -50,23 +50,19 @@ public class Reports {
             }
             String json;
             try {
-                net.minecraft.core.component.DataComponentMap components;
-                try {
-                    components = item.components();
-                } catch (RuntimeException unbound) {
-                    // Components are bound as the world's registries load; build them the way that does.
-                    if (!initialized[0]) {
-                        initialized[0] = true;
-                        for (var pending : BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup)) {
-                            if (pending.key().equals(net.minecraft.core.registries.Registries.ITEM)) {
-                                pending.forEach((holder, map) -> built.put(holder.key().identifier(), map));
-                            }
+                // Built here against the lenient lookup, so the holders they refer to belong to it and encode
+                // through its ops; an item no initializer covers keeps the components it was made with.
+                if (!initialized[0]) {
+                    initialized[0] = true;
+                    for (var pending : BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup)) {
+                        if (pending.key().equals(net.minecraft.core.registries.Registries.ITEM)) {
+                            pending.forEach((holder, map) -> built.put(holder.key().identifier(), map));
                         }
                     }
-                    components = built.get(key);
-                    if (components == null) {
-                        throw unbound;
-                    }
+                }
+                net.minecraft.core.component.DataComponentMap components = built.get(key);
+                if (components == null) {
+                    components = item.components();
                 }
                 net.minecraft.core.component.DataComponentPatch patch = net.minecraft.core.component.DataComponentPatch.builder().set(components).build();
                 json = net.minecraft.core.component.DataComponentPatch.CODEC.encodeStart(ops, patch).getOrThrow().toString();
