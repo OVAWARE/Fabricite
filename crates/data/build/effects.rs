@@ -88,11 +88,10 @@ pub fn generate(out_dir: &Path, out: &mut String) {
             modifiers.join(", ")
         )
         .expect("writing to a string");
-        let constant = name
-            .strip_prefix("minecraft:")
-            .expect("vanilla mob effects are in the minecraft namespace")
-            .to_uppercase();
-        write!(ids, "pub const {constant}: usize = {id};").expect("writing to a string");
+        // Calcite's code names vanilla's effects; a mod's (in a modded build) are reached by id.
+        if let Some(path) = name.strip_prefix("minecraft:") {
+            write!(ids, "pub const {}: usize = {id};", path.to_uppercase()).expect("writing to a string");
+        }
     }
     writeln!(
         out,

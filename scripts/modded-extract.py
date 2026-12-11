@@ -16,7 +16,7 @@ import sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 modrun, out = os.path.abspath(sys.argv[1]), sys.argv[2]
-args = [os.path.join(root, 'crates/data/build/Reports.java'), '2', 'registries.json', 'blocks.json']
+args = [os.path.join(root, 'crates/data/build/Reports.java'), '3', 'registries.json', 'blocks.json', 'mod_item_components.json']
 for build in sorted(glob.glob(os.path.join(root, 'crates/data/build/*.rs'))):
     for found in re.finditer(r'source:\s*"([^"]+)",\s*outputs:\s*&\[([^\]]*)\]', open(build).read()):
         if 'Reports' in found.group(1):

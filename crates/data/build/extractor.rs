@@ -16,7 +16,7 @@ pub struct Extraction {
 /// For modded builds: the datagen reports (registries.json, blocks.json) written by the converted game with the mods
 /// loaded, in place of vanilla's (see `Vanilla::modded`).
 pub const REPORTS: Extraction =
-    Extraction { source: "build/Reports.java", outputs: &["registries.json", "blocks.json"] };
+    Extraction { source: "build/Reports.java", outputs: &["registries.json", "blocks.json", "mod_item_components.json"] };
 
 /// Extractors whose output does not depend on blocks (or covers content Calcite does not take from mods yet: entity
 /// types, mob effects, attributes). In a modded build they may fail on the converted game, and then run on the JVM

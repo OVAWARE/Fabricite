@@ -28,6 +28,59 @@ public class Reports {
         freeze();
         write(Path.of(args[0]), registries());
         write(Path.of(args[1]), blocks());
+        write(Path.of(args[2]), modItemComponents());
+    }
+
+    /**
+     * The default components of the mods' items, by item id, as the game's RegistryComponentsReport writes them
+     * (a DataComponentPatch through registry ops over JSON). Vanilla's items come from vanilla's own report. Built
+     * with the built-in registries only: an item whose components need a data-driven registry is written as null.
+     */
+    static String modItemComponents() {
+        net.minecraft.core.HolderLookup.Provider lookup = net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        com.mojang.serialization.DynamicOps<com.google.gson.JsonElement> ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        java.util.Map<Identifier, net.minecraft.core.component.DataComponentMap> built = new java.util.HashMap<>();
+        boolean[] initialized = {false};
+        StringBuilder out = new StringBuilder("{");
+        boolean first = true;
+        for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
+            Identifier key = BuiltInRegistries.ITEM.getKey(item);
+            if (key.getNamespace().equals("minecraft")) {
+                continue;
+            }
+            String json;
+            try {
+                net.minecraft.core.component.DataComponentMap components;
+                try {
+                    components = item.components();
+                } catch (RuntimeException unbound) {
+                    // Components are bound as the world's registries load; build them the way that does.
+                    if (!initialized[0]) {
+                        initialized[0] = true;
+                        for (var pending : BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup)) {
+                            if (pending.key().equals(net.minecraft.core.registries.Registries.ITEM)) {
+                                pending.forEach((holder, map) -> built.put(holder.key().identifier(), map));
+                            }
+                        }
+                    }
+                    components = built.get(key);
+                    if (components == null) {
+                        throw unbound;
+                    }
+                }
+                net.minecraft.core.component.DataComponentPatch patch = net.minecraft.core.component.DataComponentPatch.builder().set(components).build();
+                json = net.minecraft.core.component.DataComponentPatch.CODEC.encodeStart(ops, patch).getOrThrow().toString();
+            } catch (RuntimeException failure) {
+                System.err.println("Reports: the components of " + key + " could not be written: " + failure);
+                json = "null";
+            }
+            if (!first) {
+                out.append(',');
+            }
+            first = false;
+            out.append('"').append(key).append("\":").append(json);
+        }
+        return out.append('}').toString();
     }
 
     /**

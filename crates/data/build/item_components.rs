@@ -19,17 +19,24 @@ pub fn generate(
         .into_iter()
         .collect();
     items.sort_by_key(|(_, id)| *id);
+    // A modded build's mod items: the converted game wrote their components (`Reports.java`).
+    let mod_items = out_dir.join("mod_item_components.json");
+    let mod_items = if mod_items.exists() { read_json(&mod_items) } else { Map::new() };
     let mut bytes = Vec::new();
     let mut ranges = Vec::new();
     for (index, (name, id)) in items.iter().enumerate() {
         assert_eq!(*id as usize, index, "item ids are contiguous");
-        let path = name
-            .strip_prefix("minecraft:")
-            .unwrap_or_else(|| panic!("{name} is not in the minecraft namespace"));
-        let file = read_json(&dir.join(format!("{path}.json")));
-        let components = file
-            .get("components")
-            .unwrap_or_else(|| panic!("{name} has no components report"));
+        let file;
+        let components = match name.strip_prefix("minecraft:") {
+            Some(path) => {
+                file = read_json(&dir.join(format!("{path}.json")));
+                file.get("components").unwrap_or_else(|| panic!("{name} has no components report"))
+            }
+            None => mod_items
+                .get(name)
+                .and_then(|report| report.get("components"))
+                .unwrap_or_else(|| panic!("{name} is a mod item whose components the converted game could not write (see the build output)")),
+        };
         let start = bytes.len();
         write_any(Some(&tag(components)), &mut bytes);
         ranges.push((start as u32, bytes.len() as u32));
