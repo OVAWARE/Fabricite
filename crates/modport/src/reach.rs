@@ -395,8 +395,11 @@ const BRIDGE_BUILT: &[&str] = &[
     "net/minecraft/world/item/crafting/RecipeType",
     "net/minecraft/world/item/crafting/RecipeSerializer",
     "net/minecraft/core/component/DataComponents",
-    // Frozen once the mods have registered their content (`Rt::freeze_registries`).
+    // Frozen once the mods have registered their content (`Rt::freeze_registries`), then items' default components
+    // are built and bound (`Rt::bind_default_components`, which calls `apply` on what `build` returns).
     "net/minecraft/core/MappedRegistry",
+    "net/minecraft/core/component/DataComponentInitializers",
+    "net/minecraft/core/component/DataComponentInitializers$1",
 ];
 
 /// Works out what can run, given the mixin classes (all of whose methods are roots).

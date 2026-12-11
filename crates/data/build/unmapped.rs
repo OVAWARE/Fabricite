@@ -11,8 +11,9 @@ use std::sync::Mutex;
 static UNMAPPED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static MOD_HOOKS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// The base classes whose rule an unmapped mod class falls back to, most specific first.
-const BASES: &[&str] = &["Block", "BlockBehaviour", "Item", "Fluid", "MobEffect", "Entity", "BlockItem"];
+/// The base classes whose rule an unmapped mod class falls back to, most specific first. The empty name is the
+/// rule for no override at all (a hook the vanilla base does not have, such as bonemeal on a plain block).
+const BASES: &[&str] = &["Block", "BlockBehaviour", "Item", "Fluid", "MobEffect", "Entity", "BlockItem", ""];
 
 /// Whether this is a modded build (`scripts/mods.sh`), whose tables include mod blocks and items.
 pub fn modded() -> bool {

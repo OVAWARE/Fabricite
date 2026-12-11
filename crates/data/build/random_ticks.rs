@@ -175,7 +175,11 @@ fn block(value: &Value) -> String {
         panic!("an extracted block is [random tick class, tick class, precipitation class, numbers, chance, name, bonemeal class, crop increase class, grown block]");
     };
     let bonemeal = match text(bonemeal) {
-        "CropBlock" => crate::unmapped::mapped(CROP_INCREASES, "getBonemealAgeIncrease", text(increase)),
+        // A mod's crop changing how much bonemeal grows it takes vanilla's crop rule.
+        "CropBlock" => {
+            let known = CROP_INCREASES.iter().find(|(name, _)| *name == text(increase)).map(|(_, rule)| *rule);
+            crate::unmapped::or_mod_default(known, "Crop", "getBonemealAgeIncrease", text(increase))
+        }
         class => crate::unmapped::mapped(BONEMEAL_RULES, "performBonemeal", class),
     };
     let random = crate::unmapped::mapped(RANDOM_RULES, "randomTick", text(random));
